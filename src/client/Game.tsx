@@ -251,7 +251,7 @@ function YearTrack({ year }: { year: number }) {
 function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotLevel>; acting: Map<string, string> }) {
   const campaign = g.phase === 'campaign' || g.phase === 'setup';
   return (
-    <div className="panel players">
+    <div className={`panel players${g.players.length >= 5 ? " many" : ""}`}>
       {g.players.map((p) => {
         const color = playerColor(g.players, p.id);
         const label = acting.get(p.id);
@@ -260,7 +260,9 @@ function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotL
           <div key={p.id} className={`prow${label ? ' acting' : ''}`} style={{ '--pc': color } as React.CSSProperties}>
             <div className="prow-name">
               <Figure color={color} size={20} />
-              <span style={{ fontWeight: p.id === g.me ? 900 : 700, opacity: p.eliminated ? 0.5 : 1 }}>{p.name}</span>
+              <span title={p.name} style={{ fontWeight: p.id === g.me ? 900 : 700, opacity: p.eliminated ? 0.5 : 1 }}>
+                {p.name}
+              </span>
               {p.id === g.me && <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>(ty)</span>}
             </div>
             <div className="prow-stats">
@@ -285,22 +287,24 @@ function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotL
             </div>
             {g.phase === 'campaign' && (
               <div className="prow-info">
-                ruka {p.handCount} · balíček {p.deckCount}
-                {(p.restrict.noPromise || p.restrict.onlyPromise || p.restrict.noDraw) && (
-                  <span style={{ color: '#ffb4b4' }}>
-                    {' · '}
-                    {[p.restrict.noPromise && 'nesmie hrať sľub', p.restrict.onlyPromise && 'smie hrať iba sľub', p.restrict.noDraw && 'neťahá kartu']
-                      .filter(Boolean)
-                      .join(', ')}
+                <span>
+                  ruka {p.handCount} · balíček {p.deckCount}
+                  {(p.restrict.noPromise || p.restrict.onlyPromise || p.restrict.noDraw) && (
+                    <span style={{ color: '#ffb4b4' }}>
+                      {' · '}
+                      {[p.restrict.noPromise && 'nesmie hrať sľub', p.restrict.onlyPromise && 'smie hrať iba sľub', p.restrict.noDraw && 'neťahá kartu']
+                        .filter(Boolean)
+                        .join(', ')}
+                    </span>
+                  )}
+                </span>
+                {p.promises.length > 0 && (
+                  <span className="mini-cards" title="Vyložené sľuby">
+                    {p.promises.map((id) => (
+                      <CardView key={id} id={id} />
+                    ))}
                   </span>
                 )}
-              </div>
-            )}
-            {g.phase === 'campaign' && p.promises.length > 0 && (
-              <div className="mini-cards">
-                {p.promises.map((id) => (
-                  <CardView key={id} id={id} />
-                ))}
               </div>
             )}
           </div>
@@ -1025,9 +1029,14 @@ function CardDialog({
   );
 }
 
+function sameCards(a: string[], b: string[]) {
+  return a.length === b.length && b.every((id) => a.includes(id));
+}
+
 function ReorderDialog({ cards, run }: { cards: string[]; run: (a: Action) => Promise<void> }) {
   const [order, setOrder] = useState(cards);
-  useEffect(() => setOrder(cards), [cards]);
+  // Every poll brings a new array; keep the player's order unless the cards themselves changed.
+  useEffect(() => setOrder((o) => (sameCards(o, cards) ? o : cards)), [cards]);
   const move = (i: number, d: number) =>
     setOrder((o) => {
       const a = o.slice();
@@ -1257,6 +1266,9 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                     const hit = hits.filter((h) => h.cardId === pr.cardId);
                     return (
                       <div key={pr.cardId} className={`gov-slot${hit.length ? ' hit' : ''}`}>
+                        <span className="value-badge" title={`Hodnota sľubu: ${value} (toľko poslancov treba na hlasovanie)`}>
+                          {value}
+                        </span>
                         <CardView id={pr.cardId} fill dim={pr.done}>
                           {pr.done ? (
                             <span className="badge">SPLNENÝ</span>
@@ -1553,7 +1565,7 @@ function CriticizeDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | nul
 function CaucusDialog({ g, act }: { g: PlayerView; act: Act }) {
   const gov = g.gov!;
   const [order, setOrder] = useState(gov.agenda);
-  useEffect(() => setOrder(gov.agenda), [gov.agenda]);
+  useEffect(() => setOrder((o) => (sameCards(o, gov.agenda) ? o : gov.agenda)), [gov.agenda]);
   const move = (i: number, d: number) =>
     setOrder((o) => {
       const a = o.slice();
