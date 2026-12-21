@@ -100,6 +100,19 @@ describe('campaign', () => {
     const promise = cur.hand.find((id) => CARD_BY_ID[id]!.kind === 'promise');
     if (promise) expect(() => apply(g, cur.id, { type: 'discard', cardId: cur.hand[0]! }, 0)).toThrow(/Musíš zahrať/);
   });
+  it('records the last play with its changed cells for everybody', () => {
+    let g = createGame(players(4), { seed: 11 });
+    const cur = g.players[g.campaign!.current]!;
+    const a = botAction(g, cur.id)!;
+    g = apply(g, cur.id, a, 0);
+    const lp = g.campaign!.plays!.at(-1)!;
+    expect(lp.player).toBe(cur.id);
+    if (a.type === 'play') {
+      expect(lp.cardId).toBe(a.cardId);
+      for (const c of a.cells ?? []) expect(lp.cells).toContain(c);
+    } else expect(lp.cardId).toBeNull();
+    expect(viewFor(g, 'p1').campaign!.plays).toEqual([lp]);
+  });
   it('ends exactly at 15 voters', () => {
     for (let seed = 1; seed < 30; seed++) {
       const g = playOut(createGame(players(3 + (seed % 3)), { seed }), seed);
@@ -189,6 +202,16 @@ describe('committees', () => {
     expect(s.gov!.requests).toHaveLength(1);
     s = act(s, 'p0', { type: 'respond', requestId: s.gov!.requests[0]!.id, accept: true });
     expect(s.gov!.promises['socialisti-6']!.staff).toEqual({ p0: 1, p1: 1 });
+  });
+  it('a refused helper may not ask again for the same promise this year', () => {
+    let s = withCoalition({ p0: ['socialisti-6', 'socialisti-7'] });
+    s = act(s, 'p1', { type: 'place', cardId: 'socialisti-6' });
+    s = act(s, 'p0', { type: 'respond', requestId: s.gov!.requests[0]!.id, accept: false });
+    expect(s.gov!.requests).toHaveLength(0);
+    expect(() => act(s, 'p1', { type: 'place', cardId: 'socialisti-6' })).toThrow(/odmietol/);
+    // Another promise of the same owner is still fine.
+    s = act(s, 'p1', { type: 'place', cardId: 'socialisti-7' });
+    expect(s.gov!.requests).toHaveLength(1);
   });
 });
 
