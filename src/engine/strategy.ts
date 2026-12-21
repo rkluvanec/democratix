@@ -123,6 +123,13 @@ export function goalDelta(p: PlayerState, cardId: string): number {
   return 0;
 }
 
+/** Points the owner gets if the promise passes. */
+export const ownerGain = (pr: PromiseState) => val(pr.cardId) * (pr.staff[pr.owner] ?? 0);
+
+/** Would the owner be ahead of p once this promise passes? The only good reason to let a coalition partner down. */
+export const overtakes = (s: GameState, p: PlayerState, pr: PromiseState) =>
+  pl(s, pr.owner).points + ownerGain(pr) > p.points + goalDelta(p, pr.cardId);
+
 // ---------------------------------------------------------------------------
 // Bot
 // ---------------------------------------------------------------------------
@@ -565,6 +572,8 @@ export class StrategyBot {
       // A promise outside my goal (e.g. grey) gives me nothing and the owner points: only a loyal partner helps.
       return this.style.loyal && partner;
     }
+    // Coalition loyalty: a partner's promise that costs me nothing gets my vote, unless it puts the partner ahead of me.
+    if (partner && this.style.loyal && d >= 0 && !overtakes(s, p, pr)) return true;
     // Pivot-aware: if my vote does not decide, take the free points.
     const others = activeP(s).filter((x) => x.id !== p.id);
     const yesOthers = others.reduce((acc, x) => acc + (this.predictVote(s, x, pr) ? x.seats : 0), 0);
@@ -573,9 +582,8 @@ export class StrategyBot {
     const passesWith = yesOthers + p.seats >= maj;
     if (passesWithout || !passesWith) return d > 0;
     // Pivotal: weigh my gain against the owner's gain, scaled by how threatening the owner is.
-    const ownerGain = val(pr.cardId) * (pr.staff[pr.owner] ?? 0);
     const owner = pl(s, pr.owner);
     const threatF = owner.points >= p.points ? 0.8 : 0.3;
-    return d - threatF * ownerGain + (partner && this.style.loyal ? 2 : 0) > 0;
+    return d - threatF * ownerGain(pr) + (partner && this.style.loyal ? 2 : 0) > 0;
   }
 }

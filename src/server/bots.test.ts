@@ -90,15 +90,15 @@ describe('AI players', () => {
     const row = await playWithHuman(host.code, host.playerId, host.token, fakeLlm(calls));
     expect(row.state!.phase).toBe('ended');
     expect(calls.length).toBeGreaterThan(10);
-    expect(calls.some((c) => c.model === 'gpt-6.1-terra')).toBe(true);
-    expect(calls.some((c) => c.model === 'gpt-6-luna')).toBe(true);
+    // All levels use the cheap model; they differ in persona and heuristic.
+    expect(new Set(calls.map((c) => c.model))).toEqual(new Set(['gpt-6-luna']));
     expect(calls.some((c) => c.schemaName === 'democratix_chat')).toBe(true);
     // Prompts carry the rules, the state, the options and the bot's memory.
     const campaign = calls.find((c) => c.input.includes('Si na ťahu v kampani'))!;
     expect(campaign.input).toContain('MOŽNOSTI');
     expect(campaign.input).toContain('Tvoja ruka');
-    expect(calls.find((c) => c.model === 'gpt-6.1-terra')!.instructions).toContain('blafovať');
-    expect(calls.find((c) => c.model === 'gpt-6-luna')!.instructions).toContain('dohody dodržiavaš');
+    expect(calls.some((c) => c.instructions.includes('blafovať'))).toBe(true);
+    expect(calls.some((c) => c.instructions.includes('dohody dodržiavaš'))).toBe(true);
     expect(row.chat.some((m) => m.bot)).toBe(true);
     for (const mem of Object.values(row.bots)) {
       expect(mem.calls).toBeGreaterThan(0);
