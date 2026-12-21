@@ -4,7 +4,7 @@ import { botAction } from './bot';
 import { apply, createGame, tick, GameError, type Action } from './engine';
 import { cellIndex, comboKey, isFullCenter, spectrum, defaultGoal } from './orientations';
 import { nextRandom } from './rng';
-import type { GameState } from './state';
+import { VOTE_REVEAL_MS, type GameState } from './state';
 import { viewFor } from './view';
 
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `Hráč ${i + 1}` }));
@@ -322,6 +322,31 @@ describe('voting', () => {
     s = tick(s, 10 ** 9);
     expect(s.gov!.promises['socialisti-8']!.done).toBe(false);
     expect(s.gov!.promises['socialisti-8']!.staff).toEqual({});
+  });
+  it('shows who voted how and what it brought before the game goes on', () => {
+    let s = withCoalition({ p0: ['socialisti-8'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-8' });
+    for (const p of s.players) s = act(s, p.id, { type: 'ready', ready: true });
+    s = act(s, 'p0', { type: 'order', cardIds: ['socialisti-8'] });
+    const before = Object.fromEntries(s.players.map((p) => [p.id, p.points]));
+    // p3 does not vote in time.
+    for (const id of ['p0', 'p1', 'p2']) s = act(s, id, { type: 'vote', yes: true });
+    expect(s.gov!.step).toBe('voting');
+    const end = s.deadline!;
+    s = tick(s, end);
+    expect(s.gov!.step).toBe('result');
+    const lv = s.gov!.lastVote!;
+    expect(lv).toMatchObject({ cardId: 'socialisti-8', owner: 'p0', passed: true, yesSeats: 12, need: 8, ownStaff: 1 });
+    expect(lv.votes).toEqual({ p0: true, p1: true, p2: true });
+    // The points shown are exactly the points awarded.
+    for (const p of s.players) expect(lv.points![p.id] ?? 0).toBe(p.points - before[p.id]!);
+    // Everybody sees it; nobody can still vote on it.
+    expect(viewFor(s, 'p3').gov!.lastVote).toEqual(lv);
+    expect(() => act(s, 'p3', { type: 'vote', yes: true })).toThrow('skončilo');
+    expect(tick(s, end + VOTE_REVEAL_MS - 1).gov!.step).toBe('result');
+    const next = tick(s, end + VOTE_REVEAL_MS);
+    expect(next.gov!.year).toBe(2);
+    expect(next.gov!.step).toBe('committees');
   });
 });
 

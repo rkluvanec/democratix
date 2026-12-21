@@ -17,6 +17,7 @@ import {
 import { pick, randInt, shuffle } from './rng';
 import {
   BRIEFING_REVEAL_MS,
+  VOTE_REVEAL_MS,
   COALITION_ROUNDS,
   DEFAULT_TIMERS,
   FIGURES_PER_PLAYER,
@@ -1012,6 +1013,7 @@ function startVoting(s: GameState, now: number) {
 function votingAction(s: GameState, p: PlayerState, a: Action, now: number) {
   const g = s.gov!;
   if (a.type !== 'vote') return fail('Neplatná akcia pri hlasovaní');
+  if (g.step !== 'voting') fail('Hlasovanie o tomto sľube sa už skončilo');
   if (p.id in g.votes) fail('Tvoj hlas už je zaznamenaný');
   g.votes[p.id] = a.yes;
   if (active(s).every((x) => x.id in g.votes)) resolveVote(s, now);
@@ -1026,23 +1028,38 @@ function resolveVote(s: GameState, now: number) {
   const yesSeats = active(s).reduce((acc, p) => acc + (g.votes[p.id] ? p.seats : 0), 0);
   const passed = yesSeats >= majority(s);
   log(s, now, `${c.name}: ${passed ? 'SCHVÁLENÝ' : 'neschválený'} (${yesSeats} za)`);
-  g.lastVote = { cardId, owner: pr.owner, passed, yesSeats, votes: { ...g.votes } };
+  const ownStaff = pr.staff[pr.owner] ?? 0;
+  const points: Record<string, number> = {};
+  const give = (pid: string, pts: number, why: string) => {
+    if (pts) points[pid] = pts;
+    award(s, pid, pts, now, why);
+  };
+  g.lastVote = { cardId, owner: pr.owner, passed, yesSeats, votes: { ...g.votes }, need: majority(s), points, ownStaff };
   if (passed) {
     pr.done = true;
-    award(s, pr.owner, v * (pr.staff[pr.owner] ?? 0), now, `splnený sľub ${c.name}`);
+    give(pr.owner, v * ownStaff, `splnený sľub ${c.name}`);
     const dir = ORIENTATIONS[c.deck].dir;
     for (const p of active(s)) {
       if (p.id === pr.owner || !g.votes[p.id]) continue;
-      if (p.goal.gain.includes(dir)) award(s, p.id, v, now, `hlas za ${c.name}`);
-      else if (p.goal.lose.includes(dir)) award(s, p.id, -v, now, `hlas za ${c.name}`);
+      if (p.goal.gain.includes(dir)) give(p.id, v, `hlas za ${c.name}`);
+      else if (p.goal.lose.includes(dir)) give(p.id, -v, `hlas za ${c.name}`);
     }
   }
   pr.staff = {};
   pr.yearStart = {};
+  // Everybody gets a moment to see who voted how and what it brought.
+  g.step = 'result';
+  s.deadline = now + VOTE_REVEAL_MS;
+}
+
+/** After the result was shown: next promise on the agenda, or the end of the year. */
+function afterResult(s: GameState, now: number) {
+  const g = s.gov!;
   g.voteIdx++;
   g.votes = {};
-  if (g.voteIdx >= g.agenda.length) endYear(s, now);
-  else s.deadline = now + s.timers.vote;
+  if (g.voteIdx >= g.agenda.length) return endYear(s, now);
+  g.step = 'voting';
+  s.deadline = now + s.timers.vote;
 }
 
 function endYear(s: GameState, now: number) {
@@ -1115,7 +1132,8 @@ export function tick(state: GameState, now: number): GameState {
         if (g.step === 'committees') startBriefing(s, at);
         else if (g.step === 'briefing') startCaucus(s, at);
         else if (g.step === 'caucus') startVoting(s, at);
-        else resolveVote(s, at);
+        else if (g.step === 'voting') resolveVote(s, at);
+        else afterResult(s, at);
         break;
       }
       case 'ended':

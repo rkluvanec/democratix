@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apply, createGame, tick, type Action } from '@/engine/engine';
 import { nextRandom } from '@/engine/rng';
-import type { GameState } from '@/engine/state';
+import { VOTE_REVEAL_MS, type GameState } from '@/engine/state';
 import { STYLES, StrategyBot, goalDelta } from '@/engine/strategy';
 import { runBots, voteDecision } from './bots';
 import { addBot, createLobby, startGame } from './games';
@@ -134,8 +134,8 @@ describe('votes and the timer', () => {
       code,
       async (req) => {
         seen.push(req.model);
-        // The model answers only after the 10 s vote is over.
-        vi.setSystemTime(Date.now() + 11_000);
+        // The model answers only after the 10 s vote is over and the next promise is being voted on.
+        vi.setSystemTime(Date.now() + 10_000 + VOTE_REVEAL_MS + 1_000);
         return { choice: 0, say: '', notes: '' };
       },
       1_000,
