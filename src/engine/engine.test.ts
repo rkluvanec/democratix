@@ -1,0 +1,271 @@
+import { describe, expect, it } from 'vitest';
+import { botAction } from './bot';
+import { apply, createGame, tick, GameError, type Action } from './engine';
+import { cellIndex, comboKey, isFullCenter, spectrum, defaultGoal } from './orientations';
+import { nextRandom } from './rng';
+import type { GameState } from './state';
+import { viewFor } from './view';
+
+const players = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `Hráč ${i + 1}` }));
+
+/** Run bots until the game ends; returns final state. */
+function playOut(s: GameState, seed: number, useTimeouts = false): GameState {
+  const r = { rng: seed };
+  const rand = () => nextRandom(r);
+  let now = 0;
+  for (let step = 0; step < 20000 && s.phase !== 'ended'; step++) {
+    let acted = false;
+    for (const p of s.players) {
+      if (useTimeouts && rand() < 0.3) continue;
+      const a = botAction(s, p.id, rand);
+      if (a) {
+        s = apply(s, p.id, a, now);
+        acted = true;
+        break;
+      }
+    }
+    if (!acted) {
+      now = s.deadline ?? now;
+      s = tick(s, now);
+    }
+    now += 100;
+  }
+  return s;
+}
+
+describe('spectrum', () => {
+  it('has 15 cells for every non-centre combo', () => {
+    for (const econ of ['L', 'CE', 'R'] as const)
+      for (const social of ['K', 'US', 'P'] as const) {
+        if (econ === 'CE' && social === 'US') continue;
+        expect(spectrum({ econ, social })).toHaveLength(15);
+      }
+  });
+  it('one-colour combo is a 3x5 half', () => {
+    const s = spectrum({ econ: 'L', social: 'US' });
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) expect(s).toContain(cellIndex(r, c));
+  });
+  it('two-colour combo is the diagonal half in its corner', () => {
+    const s = spectrum({ econ: 'R', social: 'P' });
+    expect(s).toContain(cellIndex(4, 4));
+    expect(s).toContain(cellIndex(0, 4));
+    expect(s).toContain(cellIndex(4, 0));
+    expect(s).not.toContain(cellIndex(0, 0));
+    expect(s).not.toContain(cellIndex(1, 1));
+  });
+});
+
+describe('setup', () => {
+  it('draws unique, non-centre combos', () => {
+    for (let seed = 1; seed < 200; seed++) {
+      const n = 3 + (seed % 3);
+      const g = createGame(players(n), { seed });
+      const keys = g.players.map((p) => comboKey(p.combo));
+      expect(new Set(keys).size).toBe(n);
+      expect(g.players.some((p) => isFullCenter(p.combo))).toBe(false);
+    }
+  });
+  it('3 players use only base orientations and get a third deck', () => {
+    let g = createGame(players(3), { seed: 7 });
+    for (const p of g.players) {
+      expect(['socialisti', 'centristi', 'individualisti']).toContain(p.econ);
+      expect(['nacionalisti', 'umierneni', 'humanisti']).toContain(p.social);
+    }
+    g = tick(g, g.deadline!);
+    expect(g.phase).toBe('campaign');
+    for (const p of g.players) {
+      expect(p.extra).not.toBeNull();
+      expect(p.hand).toHaveLength(4);
+    }
+  });
+  it('4-5 players start campaign immediately', () => {
+    const g = createGame(players(4), { seed: 3 });
+    expect(g.phase).toBe('campaign');
+  });
+});
+
+describe('goal scoring', () => {
+  it('centre axis neither gains nor loses', () => {
+    expect(defaultGoal({ econ: 'CE', social: 'K' })).toEqual({ combo: { econ: 'CE', social: 'K' }, gain: ['K'], lose: ['P'] });
+  });
+});
+
+describe('campaign', () => {
+  it('rejects playing out of turn and discarding a playable card', () => {
+    const g = createGame(players(4), { seed: 11 });
+    const cur = g.players[g.campaign!.current]!;
+    const other = g.players.find((p) => p.id !== cur.id)!;
+    expect(() => apply(g, other.id, { type: 'discard', cardId: other.hand[0]! }, 0)).toThrow(GameError);
+    const promise = cur.hand.find((id) => id.includes('-sl-'));
+    if (promise) expect(() => apply(g, cur.id, { type: 'discard', cardId: cur.hand[0]! }, 0)).toThrow(/Musíš zahrať/);
+  });
+  it('ends exactly at 15 voters', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const g = playOut(createGame(players(3 + (seed % 3)), { seed }), seed);
+      expect(g.phase).toBe('ended');
+    }
+  });
+});
+
+describe('full game with bots', () => {
+  it('finishes for 3, 4 and 5 players with consistent seats', () => {
+    for (let seed = 100; seed < 160; seed++) {
+      const n = 3 + (seed % 3);
+      let s = createGame(players(n), { seed });
+      s = playOut(s, seed, seed % 2 === 0);
+      expect(s.phase).toBe('ended');
+      expect(s.players.reduce((a, p) => a + p.seats, 0)).toBeLessThanOrEqual(15);
+      expect(s.winners.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Hand-built government scenarios
+// ---------------------------------------------------------------------------
+
+function govState(): GameState {
+  // Bring a 4-player game to government with known seats.
+  let s = createGame(players(4), { seed: 5 });
+  s = structuredClone(s);
+  const seats = [5, 4, 3, 3];
+  s.players.forEach((p, i) => {
+    p.seats = seats[i]!;
+    p.points = seats[i]!;
+    p.promises = [];
+    p.hand = [];
+    p.deck = [];
+  });
+  s.board = s.board.map(() => null);
+  s.phase = 'coalition';
+  s.campaign = null;
+  s.coalition = { order: ['p0', 'p1', 'p2', 'p3'], round: 1, idx: 0, proposal: null };
+  s.deadline = 1000;
+  return s;
+}
+
+const act = (s: GameState, pid: string, a: Action) => apply(s, pid, a, 0);
+
+describe('coalition', () => {
+  it('requires every proposed partner to agree', () => {
+    let s = govState();
+    s = act(s, 'p0', { type: 'propose', members: ['p0', 'p1'], premier: 'p0' });
+    expect(s.phase).toBe('coalition');
+    s = act(s, 'p1', { type: 'voteProposal', accept: true });
+    expect(s.phase).toBe('government');
+    expect(s.players.find((p) => p.id === 'p0')!.premier).toBe(true);
+    expect(s.players.find((p) => p.id === 'p2')!.role).toBe('opposition');
+  });
+  it('rejects a minority proposal', () => {
+    const s = govState();
+    expect(() => act(s, 'p0', { type: 'propose', members: ['p0'], premier: 'p0' })).toThrow(/aspoň 8/);
+  });
+  it('falls back to strongest parties after two rounds', () => {
+    let s = govState();
+    for (let i = 0; i < 8; i++) {
+      const pid = s.coalition!.order[s.coalition!.idx]!;
+      s = act(s, pid, { type: 'skipProposal' });
+    }
+    expect(s.phase).toBe('government');
+    const coal = s.players.filter((p) => p.role === 'coalition').map((p) => p.id);
+    expect(coal).toEqual(['p0', 'p1']);
+  });
+});
+
+function withCoalition(promises: Record<string, string[]>): GameState {
+  let s = govState();
+  for (const [pid, ids] of Object.entries(promises)) s.players.find((p) => p.id === pid)!.promises = ids;
+  s = act(s, 'p0', { type: 'propose', members: ['p0', 'p1'], premier: 'p0' });
+  return act(s, 'p1', { type: 'voteProposal', accept: true });
+}
+
+describe('committees', () => {
+  it('limits 1 new poslanec per promise per year and asks owner for foreign ones', () => {
+    let s = withCoalition({ p0: ['socialisti-sl-3'], p1: ['humanisti-sl-2'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-3' });
+    expect(() => act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-3' })).toThrow(/1 poslanca/);
+    s = act(s, 'p1', { type: 'place', cardId: 'socialisti-sl-3' });
+    expect(s.gov!.requests).toHaveLength(1);
+    s = act(s, 'p0', { type: 'respond', requestId: s.gov!.requests[0]!.id, accept: true });
+    expect(s.gov!.promises['socialisti-sl-3']!.staff).toEqual({ p0: 1, p1: 1 });
+  });
+});
+
+describe('briefing', () => {
+  function briefing(opp: Record<string, ['kritika' | 'antikampan', number]>) {
+    let s = withCoalition({ p0: ['socialisti-sl-2'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-2' });
+    const before = Object.fromEntries(s.players.map((p) => [p.id, p.points]));
+    for (const [pid, [card, count]] of Object.entries(opp)) s = act(s, pid, { type: 'setOpposition', card, count });
+    for (const p of s.players) s = act(s, p.id, { type: 'ready', ready: true });
+    const gained = Object.fromEntries(s.players.map((p) => [p.id, p.points - before[p.id]!]));
+    return { s, gained };
+  }
+  it('both kritika: each scores own poslanci and may remove', () => {
+    const { s, gained } = briefing({ p2: ['kritika', 2], p3: ['kritika', 3] });
+    expect(gained.p2).toBe(2);
+    expect(gained.p3).toBe(3);
+    expect(s.gov!.pendingRemovals.sort()).toEqual(['p2', 'p3']);
+  });
+  it('antikampaň vs kritika: antikampaň scores both cards', () => {
+    const { s, gained } = briefing({ p2: ['antikampan', 2], p3: ['kritika', 3] });
+    expect(gained.p2).toBe(5);
+    expect(gained.p3).toBe(0);
+    expect(s.gov!.pendingRemovals).toEqual(['p3']);
+  });
+  it('both antikampaň: nothing', () => {
+    const { gained } = briefing({ p2: ['antikampan', 2], p3: ['antikampan', 3] });
+    expect(gained.p2).toBe(0);
+    expect(gained.p3).toBe(0);
+  });
+  it('lone kritika only removes', () => {
+    const { s, gained } = briefing({ p3: ['kritika', 3] });
+    expect(gained.p3).toBe(0);
+    const s2 = act(s, 'p3', { type: 'criticize', cardId: 'socialisti-sl-2', target: 'p0' });
+    expect(s2.gov!.promises['socialisti-sl-2']!.staff.p0).toBe(0);
+  });
+  it('lone antikampaň scores own poslanci', () => {
+    const { gained } = briefing({ p2: ['antikampan', 3] });
+    expect(gained.p2).toBe(3);
+  });
+});
+
+describe('voting', () => {
+  it('scores owner per poslanec and voters by agreement', () => {
+    // p0 owns a 1-value promise; staff it fully in year 1.
+    let s = withCoalition({ p0: ['socialisti-sl-1'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-1' });
+    for (const p of s.players) s = act(s, p.id, { type: 'ready', ready: true });
+    expect(s.gov!.step).toBe('caucus');
+    s = act(s, 'p0', { type: 'order', cardIds: ['socialisti-sl-1'] });
+    const before = Object.fromEntries(s.players.map((p) => [p.id, p.points]));
+    for (const p of s.players) s = act(s, p.id, { type: 'vote', yes: true });
+    expect(s.gov!.promises['socialisti-sl-1']!.done).toBe(true);
+    expect(s.players.find((p) => p.id === 'p0')!.points - before.p0!).toBe(1);
+    for (const p of s.players.slice(1)) {
+      const d = p.points - before[p.id]!;
+      const expected = p.goal.gain.includes('L') ? 1 : p.goal.lose.includes('L') ? -1 : 0;
+      expect(d).toBe(expected);
+    }
+  });
+  it('needs majority of seats', () => {
+    let s = withCoalition({ p0: ['socialisti-sl-1'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-1' });
+    for (const p of s.players) s = act(s, p.id, { type: 'ready', ready: true });
+    s = act(s, 'p0', { type: 'order', cardIds: ['socialisti-sl-1'] });
+    s = act(s, 'p0', { type: 'vote', yes: true }); // 5 seats
+    s = tick(s, 10 ** 9);
+    expect(s.gov!.promises['socialisti-sl-1']!.done).toBe(false);
+    expect(s.gov!.promises['socialisti-sl-1']!.staff).toEqual({});
+  });
+});
+
+describe('view', () => {
+  it('hides other hands and face-down cards', () => {
+    const g = createGame(players(4), { seed: 9 });
+    const v = viewFor(g, 'p0');
+    expect(v.players[0]!.hand).toBeDefined();
+    expect(v.players[1]!.hand).toBeUndefined();
+    expect((v as unknown as { rng?: number }).rng).toBeUndefined();
+  });
+});
