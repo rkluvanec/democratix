@@ -5,7 +5,7 @@ import { describeAction, describeState } from '@/engine/describe';
 import { CARD_BY_ID } from '@/engine/cards';
 import { apply, GameError, idle, tick, type Action } from '@/engine/engine';
 import type { GameState } from '@/engine/state';
-import { STYLES, StrategyBot, goalDelta, type Style } from '@/engine/strategy';
+import { STYLES, StrategyBot, goalDelta, overtakes, ownerGain, type Style } from '@/engine/strategy';
 import { callLlm, llmEnabled, type LlmCall } from './llm';
 import { fictionalName, mentionsName } from './names';
 import { load, mutate, pushChat } from './rows';
@@ -23,8 +23,10 @@ const maxCalls = () => Number(process.env.DX_BOT_MAX_CALLS ?? 400);
 /** Cap on model calls per day over all games (protects the OpenAI bill); then bots play by heuristic. */
 const dailyCap = () => Number(process.env.DX_LLM_DAILY_CAP ?? 3000);
 const llmQuota = () => store().hit(`llm:${new Date().toISOString().slice(0, 10)}`, dailyCap(), 86_400);
+/** All levels use the cheap model; the hard bot's edge is its heuristic, not the model. */
+const CHEAP_MODEL = 'gpt-6-luna';
 const modelFor = (level: BotLevel) =>
-  level === 'hard' ? (process.env.OPENAI_MODEL_HARD ?? 'gpt-6.1-terra') : (process.env.OPENAI_MODEL ?? 'gpt-6-luna');
+  (level === 'hard' && process.env.OPENAI_MODEL_HARD) || process.env.OPENAI_MODEL || CHEAP_MODEL;
 
 export const isBotLevel = (x: unknown): x is BotLevel => x === 'easy' || x === 'medium' || x === 'hard';
 
@@ -45,7 +47,7 @@ const RULES = `Hráš online verziu spoločenskej hry Democratix (3 až 5 hráč
 2) Voľby a koalícia: poradie podľa poslancov (pri remíze vyhráva menej sľubov). Hráči po rade navrhujú koalíciu s väčšinou poslancov a premiéra. Navrhnutí musia všetci súhlasiť. Najviac 2 kolá, potom koalíciu vytvoria najsilnejšie strany. Kto nie je v koalícii, je v opozícii.
 3) Vláda, 4 roky. Každý rok: Výbory: poslanci idú na sľuby (od jedného hráča najviac +1 poslanec na sľub za rok, spolu najviac hodnota sľubu; na cudzí sľub iba so súhlasom majiteľa). Opozícia môže dať poslancov na Konštruktívnu kritiku alebo Antikampaň. Brífing: ak kritiku hrajú aspoň 2 a nikto antikampaň, kritici získajú bod za každého svojho poslanca na karte. Antikampaň získa body za poslancov kritikov, a ak je jediná antikampaň, aj za vlastných. Každý kritik smie odstrániť 1 cudzieho poslanca zo sľubu. Grémium: premiér určí poradie hlasovania. Hlasovanie: sľub prejde väčšinou poslancov. Majiteľ získa hodnota × počet vlastných poslancov na sľube. Kto hlasoval ÁNO za cudzí splnený sľub, získa jeho hodnotu, ak je smer sľubu v jeho cieli, a stratí ju pri opačnom smere. Po hlasovaní sa poslanci vracajú majiteľom. Počas hlasovania sa nediskutuje.`;
 
-const INSIGHTS = `Poznatky zo simulácií: volič je cenný (1 bod hneď a poslanec na 4 roky). Sľub hodnoty 3 dá plných 9 bodov iba s 3 vlastnými poslancami počas 3 rokov. Jediný opozičný hráč s antikampaňou získa každý rok toľko bodov, koľko má poslancov. Viac antikampaní sa navzájom vynuluje, kritika sa oplatí len po dohode s ostatnou opozíciou. Hlas ÁNO za cudzí sľub prospieva aj jeho majiteľovi.`;
+const INSIGHTS = `Poznatky zo simulácií: volič je cenný (1 bod hneď a poslanec na 4 roky). Sľub hodnoty 3 dá plných 9 bodov iba s 3 vlastnými poslancami počas 3 rokov. Jediný opozičný hráč s antikampaňou získa každý rok toľko bodov, koľko má poslancov. Viac antikampaní sa navzájom vynuluje, kritika sa oplatí len po dohode s ostatnou opozíciou. Hlas ÁNO za cudzí sľub prospieva aj jeho majiteľovi. Koaliční partneri si navzájom podporujú sľuby: zradiť partnera má zmysel, iba ak by ťa inak predbehol alebo ti jeho sľub berie body.`;
 
 const PERSONA: Record<BotLevel, string> = {
   easy: 'Si začiatočník: priateľský, trochu nešikovný. V chate píšeš krátko a milo.',
@@ -122,6 +124,8 @@ interface Task {
   question: string;
   /** Mark that the bot was asked about helping this year. */
   helpYear?: number;
+  /** For a parliament vote: the promise being voted on (a late answer must not land on the next one). */
+  voteCard?: string;
 }
 
 const flip = (a: Action): Action =>
@@ -151,6 +155,36 @@ function cardLabel(s: GameState, cardId: string) {
   return `„${CARD_BY_ID[cardId]?.name ?? cardId}“ hráča ${owner}`;
 }
 
+/**
+ * A parliament vote: null = vote by the heuristic, force = this vote without asking the model,
+ * options = let the model choose (a real dilemma).
+ */
+export function voteDecision(s: GameState, pid: string, level: BotLevel, heur: Action) {
+  const g = s.gov!;
+  const cardId = g.agenda[g.voteIdx]!;
+  const pr = g.promises[cardId]!;
+  const me = s.players.find((p) => p.id === pid)!;
+  const owner = s.players.find((p) => p.id === pr.owner)!;
+  const mine = goalDelta(me, cardId);
+  const partner = me.role === 'coalition' && owner.role === 'coalition';
+  if (owner.id === pid) return null;
+  if (partner && mine >= 0) {
+    // Coalition loyalty: backing a partner costs nothing. Only a hard bot thinks it over,
+    // and only when the partner would get ahead of it with this promise.
+    if (level !== 'hard' || !overtakes(s, me, pr)) return { force: { ...heur, yes: true } as Action };
+  } else if (!partner && (mine <= 0 || level !== 'hard')) {
+    // Outside the coalition: vote by goal (yes only when it pays); a hard bot may still block a rival.
+    return null;
+  }
+  const forMe = mine > 0 ? `získaš ${mine} b.` : mine < 0 ? `stratíš ${-mine} b.` : 'nezískaš nič';
+  return {
+    options: [heur, flip(heur)],
+    question:
+      `Parlament hlasuje o sľube ${cardLabel(s, cardId)}. Ak hlasuješ ÁNO a sľub prejde, ${forMe}; ` +
+      `${owner.name} získa ${ownerGain(pr)} b. Ako hlasuješ?`,
+  };
+}
+
 /** What the LLM is asked for this heuristic action (null = play the heuristic action directly). */
 function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur: Action, bot: StrategyBot) {
   const mem = row.bots[pid] ?? newMemory();
@@ -168,25 +202,8 @@ function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur
       };
     case 'voteProposal':
       return { options: [heur, flip(heur)], question: 'Hlasuj o navrhnutej koalícii. Prejde, iba ak súhlasia všetci jej členovia.' };
-    case 'vote': {
-      const g = s.gov!;
-      const cardId = g.agenda[g.voteIdx]!;
-      const pr = g.promises[cardId]!;
-      const me = s.players.find((p) => p.id === pid)!;
-      const owner = s.players.find((p) => p.id === pr.owner)!;
-      const mine = goalDelta(me, cardId);
-      const partner = me.role === 'coalition' && owner.role === 'coalition';
-      // Own promise, or one that gives me nothing and is not my partner's: no reason to deliberate.
-      if (owner.id === pid || (mine === 0 && !partner)) return null;
-      const ownerGain = (CARD_BY_ID[cardId]?.value ?? 1) * (pr.staff[pr.owner] ?? 0);
-      const forMe = mine > 0 ? `získaš ${mine} b.` : mine < 0 ? `stratíš ${-mine} b.` : 'nezískaš nič';
-      return {
-        options: [heur, flip(heur)],
-        question:
-          `Parlament hlasuje o sľube ${cardLabel(s, cardId)}. Ak hlasuješ ÁNO a sľub prejde, ${forMe}; ` +
-          `${owner.name} získa ${ownerGain} b. Ako hlasuješ?`,
-      };
-    }
+    case 'vote':
+      return voteDecision(s, pid, level, heur);
     case 'setOpposition':
       return heur.card
         ? { options: [heur, flip(heur)], question: 'Si v opozícii. Ktorú opozičnú aktivitu tento rok zahráš (lícom dolu)?' }
@@ -238,7 +255,17 @@ function tasks(row: GameRow, now: number): Task[] {
       const heur = bot.act(s, p.id);
       if (heur) {
         const d = llm && level !== 'easy' ? decision(row, s, p.id, level, heur, bot) : null;
-        out.push({ pid: p.id, level, heur, options: d?.options ?? null, question: d?.question ?? '', helpYear: d?.helpYear });
+        const forced = d && 'force' in d ? d.force : null;
+        const ask = d && 'options' in d ? d : null;
+        out.push({
+          pid: p.id,
+          level,
+          heur: forced ?? heur,
+          options: ask?.options ?? null,
+          question: ask?.question ?? '',
+          helpYear: ask && 'helpYear' in ask ? ask.helpYear : undefined,
+          voteCard: heur.type === 'vote' && s.gov ? s.gov.agenda[s.gov.voteIdx] : undefined,
+        });
         continue;
       }
     }
@@ -281,7 +308,7 @@ async function think(row: GameRow, task: Task, llm: LlmCall, now: number): Promi
   if (!chatOnly && !task.options) return base;
   const left = (s?.deadline ?? now + 30_000) - now;
   const isVote = task.heur?.type === 'vote';
-  const timeoutMs = chatOnly ? 15_000 : Math.max(2_000, Math.min(isVote ? 7_000 : 25_000, left - 2_500));
+  const timeoutMs = chatOnly ? 15_000 : Math.max(2_000, Math.min(isVote ? 6_000 : 25_000, left - 3_000));
   if (!(await llmQuota())) return base;
   const res = await llm({
     model: modelFor(task.level),
@@ -309,7 +336,9 @@ async function commit(code: string, o: Outcome) {
     let s = tick(r.state, t);
     let done: Action | null = null;
     let label = '';
-    for (const a of [o.action, o.task.heur]) {
+    // The vote this answer was about is over (timer): never cast it on the next promise.
+    const stale = !!o.task.voteCard && !(s.gov?.step === 'voting' && s.gov.agenda[s.gov.voteIdx] === o.task.voteCard);
+    for (const a of stale ? [] : [o.action, o.task.heur]) {
       if (!a || done) continue;
       try {
         const before = s;
@@ -382,8 +411,8 @@ export async function runBots(code: string, llm: LlmCall = callLlm, budgetMs = B
       const ts = tasks(row, Date.now());
       if (!ts.length) break;
       const now = Date.now();
-      const outcomes = await Promise.all(ts.map((t) => think(row, t, llm, now)));
-      for (const o of outcomes) await commit(row.code, o);
+      // Each bot's move is written as soon as it is decided: a quick heuristic vote never waits for a slow model call.
+      await Promise.all(ts.map(async (t) => commit(row.code, await think(row, t, llm, now))));
     }
   } finally {
     await store().unlockBots(row.code);

@@ -46,11 +46,11 @@ npm run typecheck
 
 ## AI hráči (boti)
 - Zakladateľ v lobby pridá bota a zvolí úroveň: Ľahký, Stredný, Ťažký. Boti majú v mene „Bot“ a odznak BOT.
-- Bot vždy vie odohrať legálny ťah heuristikou (`strategy.ts`). S `OPENAI_API_KEY` vyberá Stredný a Ťažký bot ťah z 5 kandidátov cez OpenAI Responses API, píše do chatu, vyjednáva a vedie si zápisník (pamäť v `dx_games.bots`). Ťažký smie blafovať a porušiť dohodu. Ľahký len chatuje, keď ho niekto osloví.
-- Ak OpenAI neodpovie včas (hlasovanie ~7 s, inak max. 25 s), odohrá sa ťah heuristiky.
+- Bot vždy vie odohrať legálny ťah heuristikou (`strategy.ts`). S `OPENAI_API_KEY` vyberá Stredný a Ťažký bot ťah z 5 kandidátov cez OpenAI Responses API, píše do chatu, vyjednáva a vedie si zápisník (pamäť v `dx_games.bots`). Ťažký smie blafovať a porušiť dohodu. Koaličnému partnerovi bot odhlasuje každý sľub, ktorý mu neberie body; Ťažký zvažuje zradu, len ak by ho partner sľubom predbehol. Ľahký len chatuje, keď ho niekto osloví.
+- Ak OpenAI neodpovie včas (hlasovanie ~6 s, inak max. 25 s), odohrá sa ťah heuristiky.
 - Boti bežia na serveri po každej požiadavke (`after()`), jedna inštancia naraz vďaka zámku `dx_games.bot_lock`.
 - Chat je v každej roomke (aj v lobby), počas hlasovania je vypnutý.
-- Premenné: `OPENAI_API_KEY`, voliteľne `OPENAI_MODEL` (predvolene gpt-6-luna), `OPENAI_MODEL_HARD` (gpt-6.1-terra), `OPENAI_REASONING_EFFORT`, `DX_BOT_MAX_CALLS` (400 na hru), `DX_LLM_DAILY_CAP` (3000 volaní za deň spolu).
+- Premenné: `OPENAI_API_KEY`, voliteľne `OPENAI_MODEL` (predvolene gpt-6-luna), `OPENAI_MODEL_HARD` (predvolene rovnaký lacný model), `OPENAI_REASONING_EFFORT`, `DX_BOT_MAX_CALLS` (400 na hru), `DX_LLM_DAILY_CAP` (3000 volaní za deň spolu).
 - Databáza: migrácia `supabase/migrations/002_bots_chat.sql`.
 
 ## Bezpečnosť
