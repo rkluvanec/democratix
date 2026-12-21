@@ -1,0 +1,106 @@
+'use client';
+
+import Link from 'next/link';
+import { use, useState } from 'react';
+import { api, saveSession } from '@/client/api';
+import { Game } from '@/client/Game';
+import { useGame } from '@/client/useGame';
+
+export default function GamePage({ params }: { params: Promise<{ code: string }> }) {
+  const { code: raw } = use(params);
+  const code = raw.toUpperCase();
+  const { session, setSession, view, error, setError, act, clockOffset } = useGame(code);
+  const [name, setName] = useState('');
+
+  if (!view) {
+    return (
+      <main style={{ padding: 24 }}>
+        {error ? (
+          <div className="col" style={{ maxWidth: 420 }}>
+            <div className="error">{error}</div>
+            <Link href="/">Späť</Link>
+          </div>
+        ) : (
+          'Načítavam…'
+        )}
+      </main>
+    );
+  }
+
+  const inLobby = !view.game;
+  const joined = view.me !== null;
+
+  if (inLobby) {
+    const isHost = view.me === view.lobby.host;
+    const n = view.lobby.players.length;
+    return (
+      <main style={{ maxWidth: 480, margin: '8vh auto', padding: 16 }} className="col">
+        <h1>DEMOCRATIX</h1>
+        <div className="panel col">
+          <span className="muted">Kód hry</span>
+          <span style={{ fontSize: 40, letterSpacing: 6, fontWeight: 700 }}>{view.code}</span>
+          <span className="muted">Pošli kód alebo odkaz ostatným hráčom.</span>
+        </div>
+        {error && <div className="error">{error}</div>}
+        <div className="panel col">
+          <h3>Hráči ({n}/5)</h3>
+          {view.lobby.players.map((p) => (
+            <div key={p.id}>
+              {p.name}
+              {p.id === view.lobby.host && <span className="muted"> · zakladateľ</span>}
+              {p.id === view.me && <span className="muted"> · ty</span>}
+            </div>
+          ))}
+        </div>
+        {!joined && (
+          <div className="row">
+            <input placeholder="Tvoje meno" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} style={{ flex: 1 }} />
+            <button
+              className="primary"
+              disabled={!name.trim()}
+              onClick={async () => {
+                try {
+                  const s = await api.join(code, name);
+                  saveSession(s);
+                  setSession(s);
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+            >
+              Pripojiť sa
+            </button>
+          </div>
+        )}
+        {isHost && session && (
+          <button
+            className="primary"
+            disabled={n < 3 || n > 5}
+            onClick={async () => {
+              try {
+                await api.start(session);
+              } catch (e) {
+                setError((e as Error).message);
+              }
+            }}
+          >
+            {n < 3 ? `Čakáme na hráčov (min. 3)` : 'Spustiť hru'}
+          </button>
+        )}
+        {joined && !isHost && <span className="muted">Čakáme, kým zakladateľ spustí hru…</span>}
+      </main>
+    );
+  }
+
+  return (
+    <main>
+      {error && (
+        <div className="error" style={{ margin: 12 }} onClick={() => setError(null)}>
+          {error}
+        </div>
+      )}
+      {!joined && <div className="panel" style={{ margin: 12 }}>Sleduješ hru ako divák.</div>}
+      <Game g={view.game!} act={act} clockOffset={clockOffset} />
+    </main>
+  );
+}

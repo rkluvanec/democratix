@@ -22,6 +22,19 @@ Online verzia spoločenskej hry Democratix (3–5 hráčov, real-time, lobby s k
 ## Vývoj
 ```
 npm install
+npm run dev      # http://localhost:3000 (bez Supabase: hry v pamäti, klienti sa dopytujú každú sekundu)
 npm test
 npm run typecheck
 ```
+
+## Nasadenie (Vercel + Supabase)
+1. V Supabase vytvor projekt a spusti `supabase/migrations/001_init.sql` (SQL editor).
+2. Vo Verceli importuj repozitár a nastav premenné prostredia z `.env.example`:
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+3. Deploy. Bez Supabase na Verceli hra fungovať nebude (pamäť servera sa medzi požiadavkami nezdieľa).
+
+## Architektúra
+- Server je autoritatívny: celý stav hry je v tabuľke `games` (iba service role), klient dostáva len svoj pohľad (`viewFor`).
+- Po každej zmene server zapíše `game_pings(code, version)`; klienti cez Supabase Realtime dostanú signál a stiahnu si nový pohľad.
+- Časovače sú termíny v stave hry; po uplynutí ich server spracuje pri najbližšom čítaní (klient sa ozve hneď po termíne).
+- Hráč je identifikovaný náhodným tokenom v `localStorage` (bez účtov).
