@@ -25,30 +25,47 @@ export default function Home() {
   }
 
   return (
-    <main style={{ maxWidth: 420, margin: '10vh auto', padding: 16 }} className="col">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/ui/back-wide.webp" alt="Democratix" style={{ width: '100%', borderRadius: 14 }} />
-      <h1 style={{ fontSize: 44, letterSpacing: 2, textAlign: 'center' }}>DEMOCRATIX</h1>
-      <p className="muted">Vyskúšaj viesť kampaň, vyhrať voľby, zostaviť koalíciu a 4 roky vládnuť. 3 až 5 hráčov.</p>
-      {error && <div className="error">{error}</div>}
-      <label className="col">
-        <span>Tvoje meno</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} />
-      </label>
-      <button className="primary" disabled={busy || !name.trim()} onClick={() => run(() => api.create(name))}>
-        Založiť novú hru
-      </button>
-      <div className="row" style={{ marginTop: 16 }}>
-        <input
-          placeholder="Kód hry"
-          value={code}
-          onChange={(e) => setCode(e.target.value.toUpperCase())}
-          maxLength={5}
-          style={{ flex: 1, textTransform: 'uppercase', letterSpacing: 3 }}
+    <main className="home">
+      <div className="home-cover">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/ui/obal-1400.webp"
+          srcSet="/ui/obal-720.webp 720w, /ui/obal-1400.webp 1400w"
+          sizes="(max-aspect-ratio: 5/4) 100vw, 100dvh"
+          alt="Democratix"
         />
-        <button disabled={busy || !name.trim() || code.length !== 5} onClick={() => run(() => api.join(code, name))}>
-          Pripojiť sa
+      </div>
+      <div className="home-form col">
+        <h1 className="sr-only">Democratix</h1>
+        <p className="muted" style={{ margin: 0 }}>
+          Vyskúšaj viesť kampaň, vyhrať voľby, zostaviť koalíciu a 4 roky vládnuť. 3 až 5 hráčov.
+        </p>
+        {error && (
+          <div className="error" onClick={() => setError(null)}>
+            {error}
+          </div>
+        )}
+        <label className="col" style={{ gap: 4 }}>
+          <span>Tvoje meno</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} />
+        </label>
+        <button className="primary" disabled={busy || !name.trim()} onClick={() => run(() => api.create(name))}>
+          Založiť novú hru
         </button>
+        <div className="home-or muted">alebo sa pripoj k hre</div>
+        <div className="row" style={{ flexWrap: 'nowrap' }}>
+          <input
+            placeholder="Kód hry"
+            aria-label="Kód hry"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            maxLength={5}
+            style={{ flex: 1, minWidth: 0, textTransform: 'uppercase', letterSpacing: 3 }}
+          />
+          <button disabled={busy || !name.trim() || code.length !== 5} onClick={() => run(() => api.join(code, name))}>
+            Pripojiť sa
+          </button>
+        </div>
       </div>
     </main>
   );
