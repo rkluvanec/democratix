@@ -865,7 +865,8 @@ function ActionPrompt({
 function DeckInfo({ me }: { me: PublicPlayer }) {
   return me.deckCount > 0 ? (
     <span className="muted" style={{ fontSize: 12 }}>
-      V balíčku {me.deckCount} {plural(me.deckCount, 'karta', 'karty', 'kariet')} · na konci ťahu ťaháš 1
+      V balíčku {me.deckCount} {plural(me.deckCount, 'karta', 'karty', 'kariet')}
+      {me.restrict.noDraw ? '' : ' · na konci ťahu ťaháš 1'}
     </span>
   ) : (
     <span style={{ fontSize: 12, color: '#ffb4b4' }}>Balíček je prázdny, už neťaháš.</span>
