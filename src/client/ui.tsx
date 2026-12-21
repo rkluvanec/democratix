@@ -41,7 +41,7 @@ export function ComboBadge({ combo, p }: { combo: Combo; p?: PublicPlayer }) {
     >
       <span style={{ width: 10, height: 10, borderRadius: 2, flex: '0 0 auto', background: DIR_COLOR[combo.social] }} />
       <span style={{ width: 10, height: 10, borderRadius: 2, flex: '0 0 auto', background: DIR_COLOR[combo.econ] }} />
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{comboName(combo).toUpperCase()}</span>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{comboName(combo)}</span>
     </span>
   );
 }
