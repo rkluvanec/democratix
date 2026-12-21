@@ -218,7 +218,8 @@ h3 { font-size: 16px; }
 
 .pstrip { flex: 0 0 auto; display: flex; gap: 4px; padding: 0; border: 0; background: none; border-radius: 0; width: 100%; font-weight: inherit; }
 .pstrip:hover:not(:disabled) { background: none; color: inherit; }
-.pchip { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 3px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); }
+.pchip { position: relative; overflow: hidden; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 3px 9px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); }
+.pchip::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--edge, transparent); }
 .pchip.acting { background: color-mix(in srgb, var(--pc) 30%, var(--panel)); border-color: var(--pc); box-shadow: 0 0 10px color-mix(in srgb, var(--pc) 45%, transparent); }
 .pchip.me .pchip-name { font-weight: 900; }
 .pchip-top { display: flex; align-items: center; gap: 3px; font-size: 19px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }

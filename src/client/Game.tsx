@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } from '@/engine/cards';
 import type { Action, PlayParams } from '@/engine/engine';
-import { ORIENTATIONS, spectrum } from '@/engine/orientations';
+import { ORIENTATIONS, comboName, spectrum, type Combo } from '@/engine/orientations';
 import type { LastPlay, LogEntry } from '@/engine/state';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
 import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
@@ -361,6 +361,14 @@ function IconChat() {
   );
 }
 
+/** Bottom edge of a phone chip: the party's direction colour(s); a centrist axis adds none. */
+function comboEdge(c: Combo): string {
+  const cols = [c.social, c.econ].filter((d) => d !== 'CE' && d !== 'US').map((d) => DIR_COLOR[d]);
+  if (cols.length === 0) return 'var(--grey)';
+  if (cols.length === 1) return cols[0]!;
+  return `linear-gradient(90deg, ${cols[0]} 0 50%, ${cols[1]} 50% 100%)`;
+}
+
 /** Phone: one compact chip per player; tap opens the full list. */
 function PlayerStrip({
   g,
@@ -383,16 +391,19 @@ function PlayerStrip({
           <span
             key={p.id}
             className={`pchip${acting.has(p.id) ? ' acting' : ''}${p.id === g.me ? ' me' : ''}`}
-            style={{ '--pc': color } as React.CSSProperties}
+            style={{ '--pc': color, '--edge': comboEdge(p.combo) } as React.CSSProperties}
+            title={comboName(p.combo)}
           >
             <span className="pchip-top">
               <Figure color={color} size={18} />
               {count}
-              <span className="pchip-pts">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/ui/zeton_1.webp" width={12} height={12} alt="" />
-                {p.points}
-              </span>
+              {!campaign && (
+                <span className="pchip-pts">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/ui/zeton_1.webp" width={12} height={12} alt="" />
+                  {p.points}
+                </span>
+              )}
             </span>
             <span className="pchip-name">
               {p.id === g.me ? 'Ty' : p.name.split(' ')[0]}
@@ -460,11 +471,13 @@ function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotL
                 {count}
               </span>
               <span className="stat-label">{campaign ? 'voliči' : 'poslanci'}</span>
-              <span className="stat-small" title="Politické body">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/ui/zeton_1.webp" width={16} height={16} alt="" />
-                {p.points} b.
-              </span>
+              {!campaign && (
+                <span className="stat-small" title="Politické body">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/ui/zeton_1.webp" width={16} height={16} alt="" />
+                  {p.points} b.
+                </span>
+              )}
             </div>
             <div className="row" style={{ gap: 3 }}>
               {label && <span className="act-label">{label}</span>}
