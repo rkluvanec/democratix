@@ -167,7 +167,21 @@ function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur
     case 'vote': {
       const g = s.gov!;
       const cardId = g.agenda[g.voteIdx]!;
-      return { options: [heur, flip(heur)], question: `Parlament hlasuje o sľube ${cardLabel(s, cardId)}. Ako hlasuješ?` };
+      const pr = g.promises[cardId]!;
+      const me = s.players.find((p) => p.id === pid)!;
+      const owner = s.players.find((p) => p.id === pr.owner)!;
+      const mine = goalDelta(me, cardId);
+      const partner = me.role === 'coalition' && owner.role === 'coalition';
+      // Own promise, or one that gives me nothing and is not my partner's: no reason to deliberate.
+      if (owner.id === pid || (mine === 0 && !partner)) return null;
+      const ownerGain = (CARD_BY_ID[cardId]?.value ?? 1) * (pr.staff[pr.owner] ?? 0);
+      const forMe = mine > 0 ? `získaš ${mine} b.` : mine < 0 ? `stratíš ${-mine} b.` : 'nezískaš nič';
+      return {
+        options: [heur, flip(heur)],
+        question:
+          `Parlament hlasuje o sľube ${cardLabel(s, cardId)}. Ak hlasuješ ÁNO a sľub prejde, ${forMe}; ` +
+          `${owner.name} získa ${ownerGain} b. Ako hlasuješ?`,
+      };
     }
     case 'setOpposition':
       return heur.card
