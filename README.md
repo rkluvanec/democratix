@@ -41,7 +41,7 @@ npm run typecheck
 3. Deploy. Bez Supabase na Verceli hra fungovať nebude (pamäť servera sa medzi požiadavkami nezdieľa).
 
 ## Architektúra
-- Server je autoritatívny: celý stav hry je v tabuľke `games` (iba service role), klient dostáva len svoj pohľad (`viewFor`).
-- Po každej zmene server zapíše `game_pings(code, version)`; klienti cez Supabase Realtime dostanú signál a stiahnu si nový pohľad.
+- Server je autoritatívny: celý stav hry je v tabuľke `dx_games` (iba service role), klient dostáva len svoj pohľad (`viewFor`).
+- Po každej zmene server zapíše `dx_game_pings(code, version)`; klienti cez Supabase Realtime dostanú signál a stiahnu si nový pohľad.
 - Časovače sú termíny v stave hry; po uplynutí ich server spracuje pri najbližšom čítaní (klient sa ozve hneď po termíne).
 - Hráč je identifikovaný náhodným tokenom v `localStorage` (bez účtov).

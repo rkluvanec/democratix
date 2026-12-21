@@ -44,7 +44,7 @@ export function useGame(code: string) {
     if (supabase) {
       channel = supabase
         .channel(`pings:${code}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'game_pings', filter: `code=eq.${code}` }, () => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'dx_game_pings', filter: `code=eq.${code}` }, () => {
           void refresh();
         })
         .subscribe();

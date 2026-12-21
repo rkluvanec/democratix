@@ -49,12 +49,12 @@ class MemoryStore implements Store {
 class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
   async get(code: string) {
-    const { data, error } = await this.db.from('games').select('code,version,lobby,tokens,state').eq('code', code).maybeSingle();
+    const { data, error } = await this.db.from('dx_games').select('code,version,lobby,tokens,state').eq('code', code).maybeSingle();
     if (error) throw error;
     return (data as GameRow | null) ?? null;
   }
   async create(row: GameRow) {
-    const { error } = await this.db.from('games').insert(row);
+    const { error } = await this.db.from('dx_games').insert(row);
     if (error) {
       if (error.code === '23505') return false;
       throw error;
@@ -64,7 +64,7 @@ class SupabaseStore implements Store {
   }
   async update(row: GameRow) {
     const { data, error } = await this.db
-      .from('games')
+      .from('dx_games')
       .update({ version: row.version, lobby: row.lobby, tokens: row.tokens, state: row.state, updated_at: new Date().toISOString() })
       .eq('code', row.code)
       .eq('version', row.version - 1)
@@ -75,7 +75,7 @@ class SupabaseStore implements Store {
     return true;
   }
   private async ping(row: GameRow) {
-    const { error } = await this.db.from('game_pings').upsert({ code: row.code, version: row.version });
+    const { error } = await this.db.from('dx_game_pings').upsert({ code: row.code, version: row.version });
     if (error) console.error('ping failed', error);
   }
 }
