@@ -136,7 +136,9 @@ export class StrategyBot {
   act(s: GameState, pid: string): Action | null {
     const p = pl(s, pid);
     if (p.eliminated) return null;
-    if (this.style.noise && this.rand() < this.style.noise) {
+    // Easy bots err in the campaign and negotiations, but never vote against their own points.
+    const voting = s.phase === 'government' && s.gov?.step === 'voting';
+    if (this.style.noise && !voting && this.rand() < this.style.noise) {
       const a = botAction(s, pid, this.rand);
       if (a) return a;
     }
@@ -560,7 +562,8 @@ export class StrategyBot {
     const partner = this.partners(s, p).includes(pr.owner);
     if (this.style.vote === 'goal') {
       if (d !== 0) return d > 0;
-      return this.style.loyal ? partner : true;
+      // A promise outside my goal (e.g. grey) gives me nothing and the owner points: only a loyal partner helps.
+      return this.style.loyal && partner;
     }
     // Pivot-aware: if my vote does not decide, take the free points.
     const others = activeP(s).filter((x) => x.id !== p.id);

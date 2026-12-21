@@ -27,6 +27,7 @@ export interface ClientView {
   game: PlayerView | null;
   chat: ChatMessage[];
   serverTime: number;
+  ping: string;
 }
 
 const key = (code: string) => `dx:${code.toUpperCase()}`;

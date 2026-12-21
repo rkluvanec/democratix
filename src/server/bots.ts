@@ -7,12 +7,12 @@ import { apply, GameError, idle, tick, type Action } from '@/engine/engine';
 import type { GameState } from '@/engine/state';
 import { STYLES, StrategyBot, goalDelta, type Style } from '@/engine/strategy';
 import { callLlm, llmEnabled, type LlmCall } from './llm';
+import { fictionalName, mentionsName } from './names';
 import { load, mutate, pushChat } from './rows';
 import { store, type BotLevel, type BotMemory, type ChatMessage, type GameRow } from './store';
 
 export const LEVEL_NAME: Record<BotLevel, string> = { easy: 'Ľahký', medium: 'Stredný', hard: 'Ťažký' };
 const STYLE_FOR: Record<BotLevel, Style> = { easy: STYLES.easy!, medium: STYLES.builder!, hard: STYLES.expert! };
-const BOT_NAMES = ['Adela', 'Boris', 'Cecília', 'Dušan', 'Ema', 'Fero', 'Gabika', 'Hugo', 'Ivana', 'Jano'];
 
 const LOCK_MS = 75_000;
 const BUDGET_MS = 50_000;
@@ -24,15 +24,13 @@ const modelFor = (level: BotLevel) =>
 
 export const isBotLevel = (x: unknown): x is BotLevel => x === 'easy' || x === 'medium' || x === 'hard';
 
+/** AI players get a random fictional full name. */
 export function botName(taken: string[]): string {
-  const lower = taken.map((t) => t.toLowerCase());
-  const free = BOT_NAMES.find((n) => !lower.includes(`bot ${n}`.toLowerCase()));
-  return `Bot ${free ?? BOT_NAMES[0]}`;
+  return fictionalName(taken);
 }
 
 export const newMemory = (): BotMemory => ({ notes: '', history: [], chatSeen: 0, lastSpokeAt: 0, spoke: 0, calls: 0 });
 
-const shortName = (name: string) => name.replace(/^Bot\s+/i, '');
 
 // ---------------------------------------------------------------------------
 // Prompts
@@ -169,7 +167,21 @@ function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur
     case 'vote': {
       const g = s.gov!;
       const cardId = g.agenda[g.voteIdx]!;
-      return { options: [heur, flip(heur)], question: `Parlament hlasuje o sľube ${cardLabel(s, cardId)}. Ako hlasuješ?` };
+      const pr = g.promises[cardId]!;
+      const me = s.players.find((p) => p.id === pid)!;
+      const owner = s.players.find((p) => p.id === pr.owner)!;
+      const mine = goalDelta(me, cardId);
+      const partner = me.role === 'coalition' && owner.role === 'coalition';
+      // Own promise, or one that gives me nothing and is not my partner's: no reason to deliberate.
+      if (owner.id === pid || (mine === 0 && !partner)) return null;
+      const ownerGain = (CARD_BY_ID[cardId]?.value ?? 1) * (pr.staff[pr.owner] ?? 0);
+      const forMe = mine > 0 ? `získaš ${mine} b.` : mine < 0 ? `stratíš ${-mine} b.` : 'nezískaš nič';
+      return {
+        options: [heur, flip(heur)],
+        question:
+          `Parlament hlasuje o sľube ${cardLabel(s, cardId)}. Ak hlasuješ ÁNO a sľub prejde, ${forMe}; ` +
+          `${owner.name} získa ${ownerGain} b. Ako hlasuješ?`,
+      };
     }
     case 'setOpposition':
       return heur.card
@@ -204,9 +216,7 @@ function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur
   }
 }
 
-function mentions(text: string, name: string) {
-  return text.toLowerCase().includes(shortName(name).toLowerCase());
-}
+const mentions = (text: string, name: string) => mentionsName(text, name);
 
 /** One task per bot that has something to do right now. */
 function tasks(row: GameRow, now: number): Task[] {
