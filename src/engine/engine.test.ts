@@ -232,7 +232,7 @@ describe('committees', () => {
     s = act(s, 'p1', { type: 'place', cardId: 'socialisti-6' });
     s = act(s, 'p0', { type: 'respond', requestId: s.gov!.requests[0]!.id, accept: false });
     expect(s.gov!.requests).toHaveLength(0);
-    expect(() => act(s, 'p1', { type: 'place', cardId: 'socialisti-6' })).toThrow(/odmietol/);
+    expect(() => act(s, 'p1', { type: 'place', cardId: 'socialisti-6' })).toThrow(/odmietnutá/);
     // Another promise of the same owner is still fine.
     s = act(s, 'p1', { type: 'place', cardId: 'socialisti-7' });
     expect(s.gov!.requests).toHaveLength(1);
