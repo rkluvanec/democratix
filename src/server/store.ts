@@ -70,6 +70,8 @@ export interface Store {
   /** Exclusive lease for running AI players of a game (epoch ms). */
   lockBots(code: string, until: number, now: number): Promise<boolean>;
   unlockBots(code: string): Promise<void>;
+  /** Counts one use of `key` in a fixed window; false once more than `max` uses happened in it. */
+  hit(key: string, max: number, windowSec: number): Promise<boolean>;
 }
 
 /** Fill fields missing in rows created before they existed. */
@@ -83,6 +85,17 @@ export function normalize(row: GameRow | null): GameRow | null {
 class MemoryStore implements Store {
   rows = new Map<string, GameRow>();
   locks = new Map<string, number>();
+  hits = new Map<string, { count: number; reset: number }>();
+  async hit(key: string, max: number, windowSec: number) {
+    const now = Date.now();
+    const h = this.hits.get(key);
+    if (!h || h.reset <= now) {
+      this.hits.set(key, { count: 1, reset: now + windowSec * 1000 });
+      return max >= 1;
+    }
+    h.count++;
+    return h.count <= max;
+  }
   async get(code: string) {
     const r = this.rows.get(code);
     return normalize(r ? structuredClone(r) : null);
@@ -110,6 +123,17 @@ class MemoryStore implements Store {
 
 class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
+  private hitWarned = false;
+  async hit(key: string, max: number, windowSec: number) {
+    const { data, error } = await this.db.rpc('dx_hit', { p_key: key, p_max: max, p_window: windowSec });
+    if (error) {
+      // Fail open (e.g. migration 003 not applied yet), but say so once per instance.
+      if (!this.hitWarned) console.error('rate limit unavailable', error.message);
+      this.hitWarned = true;
+      return true;
+    }
+    return data !== false;
+  }
   async get(code: string) {
     const { data, error } = await this.db
       .from('dx_games')

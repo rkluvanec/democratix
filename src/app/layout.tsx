@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import { Merriweather } from 'next/font/google';
 import './globals.css';
 
@@ -13,7 +14,9 @@ export const metadata: Metadata = {
   description: 'Online verzia spoločenskej hry Democratix',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Rendered per request so that Next.js can put the CSP nonce (src/proxy.ts) on its scripts.
+  await connection();
   return (
     <html lang="sk" className={merriweather.className}>
       <body>{children}</body>
