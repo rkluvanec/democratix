@@ -38,23 +38,24 @@ export function useGame(code: string) {
     void refresh();
   }, [code, refresh]);
 
-  // Realtime pings (Supabase) + polling fallback.
+  // Realtime pings (Supabase) + polling fallback. The ping key comes from the server (not the game code).
+  const ping = view?.ping ?? null;
   useEffect(() => {
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
-    if (supabase) {
+    if (supabase && ping) {
       channel = supabase
-        .channel(`pings:${code}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'dx_game_pings', filter: `code=eq.${code}` }, () => {
+        .channel(`pings:${ping}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'dx_game_pings', filter: `code=eq.${ping}` }, () => {
           void refresh();
         })
         .subscribe();
     }
-    const id = setInterval(() => void refresh(), supabase ? 4000 : 1000);
+    const id = setInterval(() => void refresh(), supabase && ping ? 4000 : 1000);
     return () => {
       clearInterval(id);
       if (channel) void supabase!.removeChannel(channel);
     };
-  }, [code, refresh]);
+  }, [ping, refresh]);
 
   // Refetch right after a deadline passes (server applies timeouts on read).
   const deadline = view?.game?.deadline ?? null;

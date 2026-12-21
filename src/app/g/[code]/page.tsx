@@ -60,7 +60,7 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
                 {p.id === view.lobby.host && <span className="muted">· zakladateľ</span>}
                 {p.id === view.me && <span className="muted">· ty</span>}
               </span>
-              {isHost && session && p.bot && (
+              {isHost && session && p.id !== view.lobby.host && (
                 <button
                   style={{ padding: '2px 10px', fontSize: 12 }}
                   onClick={() => api.removeBot(session, p.id).catch((e) => setError((e as Error).message))}

@@ -1,9 +1,19 @@
 // Game persistence: Supabase when configured, in-memory otherwise (local dev).
 import 'server-only';
+import { createHmac } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '@/engine/state';
 
 export type BotLevel = 'easy' | 'medium' | 'hard';
+
+/**
+ * Key of a game's row in the public dx_game_pings table. Pings are readable by anyone (Realtime),
+ * so they carry a keyed hash instead of the game code: listing them reveals no codes to join.
+ */
+export function pingKey(code: string): string {
+  const secret = process.env.DX_PING_SECRET ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? 'local-dev';
+  return createHmac('sha256', secret).update(code).digest('hex').slice(0, 32);
+}
 
 export interface LobbyPlayer {
   id: string;
@@ -153,7 +163,7 @@ class SupabaseStore implements Store {
     return true;
   }
   private async ping(row: GameRow) {
-    const { error } = await this.db.from('dx_game_pings').upsert({ code: row.code, version: row.version });
+    const { error } = await this.db.from('dx_game_pings').upsert({ code: pingKey(row.code), version: row.version });
     if (error) console.error('ping failed', error);
   }
 }

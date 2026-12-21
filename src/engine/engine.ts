@@ -67,7 +67,76 @@ export interface NewPlayer {
 // Helpers
 // ---------------------------------------------------------------------------
 
-const card = (id: string): CardDef => CARD_BY_ID[id] ?? fail(`Neznáma karta ${id}`);
+const card = (id: string): CardDef => (Object.hasOwn(CARD_BY_ID, id) ? CARD_BY_ID[id]! : fail('Neznáma karta'));
+/** Own-property lookup: ids come from clients ("__proto__", "constructor" must not resolve). */
+const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
+
+// ---------------------------------------------------------------------------
+// Action validation: actions come from the network, so check their shape first.
+// ---------------------------------------------------------------------------
+
+const isStr = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64;
+const isCell = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) < CELL_COUNT;
+const strList = (x: unknown, max: number) => Array.isArray(x) && x.length <= max && x.every(isStr);
+const cellList = (x: unknown) => Array.isArray(x) && x.length <= CELL_COUNT && x.every(isCell) && new Set(x).size === x.length;
+
+function validParams(x: Record<string, unknown>, depth: number): boolean {
+  if (x.cells !== undefined && !cellList(x.cells)) return false;
+  if (x.target !== undefined && !isStr(x.target)) return false;
+  if (x.pick !== undefined && !isStr(x.pick)) return false;
+  if (x.sub !== undefined) {
+    if (depth > 0 || !x.sub || typeof x.sub !== 'object' || Array.isArray(x.sub)) return false;
+    return validParams(x.sub as Record<string, unknown>, depth + 1);
+  }
+  return true;
+}
+
+/** Throws GameError unless `a` is a well-formed action. */
+export function checkAction(a: unknown): Action {
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return fail('Neplatná akcia');
+  const x = a as Record<string, unknown>;
+  const bool = (k: string) => typeof x[k] === 'boolean';
+  const ok = (() => {
+    switch (x.type) {
+      case 'chooseExtra':
+        return isStr(x.orientation);
+      case 'play':
+        return isStr(x.cardId) && validParams(x, 0);
+      case 'discard':
+      case 'pickFromDeck':
+      case 'place':
+      case 'unplace':
+        return isStr(x.cardId);
+      case 'autoVoter':
+        return isCell(x.cell);
+      case 'reorder':
+        return strList(x.order, 10);
+      case 'removeOwn':
+        return cellList(x.cells);
+      case 'propose':
+        return strList(x.members, 5) && isStr(x.premier);
+      case 'skipProposal':
+      case 'skipCriticize':
+        return true;
+      case 'voteProposal':
+      case 'respond':
+        return bool('accept') && (x.type === 'voteProposal' || isStr(x.requestId));
+      case 'setOpposition':
+        return (x.card === null || x.card === 'kritika' || x.card === 'antikampan') && Number.isInteger(x.count) && (x.count as number) >= 0 && (x.count as number) <= TOTAL_VOTERS;
+      case 'ready':
+        return bool('ready');
+      case 'criticize':
+        return isStr(x.cardId) && isStr(x.target);
+      case 'order':
+        return strList(x.cardIds, 40);
+      case 'vote':
+        return bool('yes');
+      default:
+        return false;
+    }
+  })();
+  return ok ? (a as Action) : fail('Neplatná akcia');
+}
 const player = (s: GameState, id: string): PlayerState =>
   s.players.find((p) => p.id === id) ?? fail('Neznámy hráč');
 const active = (s: GameState) => s.players.filter((p) => !p.eliminated);
@@ -789,14 +858,14 @@ function committeesAction(s: GameState, p: PlayerState, a: Action, now: number) 
   const g = s.gov!;
   switch (a.type) {
     case 'place': {
-      const pr = g.promises[a.cardId] ?? fail('Neznámy sľub');
+      const pr = own(g.promises, a.cardId) ?? fail('Neznámy sľub');
       canAddStaff(s, p.id, pr);
       if (pr.owner === p.id) pr.staff[p.id] = (pr.staff[p.id] ?? 0) + 1;
       else g.requests.push({ id: `r${++s.seq}`, from: p.id, cardId: pr.cardId });
       break;
     }
     case 'unplace': {
-      const pr = g.promises[a.cardId] ?? fail('Neznámy sľub');
+      const pr = own(g.promises, a.cardId) ?? fail('Neznámy sľub');
       const req = g.requests.findIndex((r) => r.cardId === a.cardId && r.from === p.id);
       if (req >= 0) g.requests.splice(req, 1);
       else if ((pr.staff[p.id] ?? 0) > 0) pr.staff[p.id]!--;
@@ -992,7 +1061,8 @@ function endYear(s: GameState, now: number) {
 // Public API
 // ---------------------------------------------------------------------------
 
-export function apply(state: GameState, playerId: string, a: Action, now: number): GameState {
+export function apply(state: GameState, playerId: string, action: Action, now: number): GameState {
+  const a = checkAction(action);
   const s: GameState = structuredClone(state);
   const p = player(s, playerId);
   if (p.eliminated) fail('Už nehráš');

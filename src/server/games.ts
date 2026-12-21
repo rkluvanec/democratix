@@ -5,7 +5,7 @@ import { apply, createGame, GameError, tick, type Action } from '@/engine/engine
 import { viewFor, type PlayerView } from '@/engine/view';
 import { botName, isBotLevel, newMemory } from './bots';
 import { ApiError, load, mutate, pushChat } from './rows';
-import { store, type ChatMessage, type GameRow } from './store';
+import { pingKey, store, type ChatMessage, type GameRow } from './store';
 
 export { ApiError };
 
@@ -79,17 +79,22 @@ export async function addBot(code: string, playerId: unknown, token: unknown, le
   });
 }
 
-export async function removeBot(code: string, playerId: unknown, token: unknown, botId: unknown) {
+/** Host removes another player (bot or human) from the lobby, e.g. a stranger who joined with the code. */
+export async function removePlayer(code: string, playerId: unknown, token: unknown, targetId: unknown) {
   await mutate(code, (r) => {
-    if (auth(r, playerId, token) !== r.lobby.host) throw new ApiError('Botov odoberá iba zakladateľ', 403);
+    if (auth(r, playerId, token) !== r.lobby.host) throw new ApiError('Hráčov odoberá iba zakladateľ', 403);
     if (r.state) throw new ApiError('Hra už začala');
-    const i = r.lobby.players.findIndex((p) => p.id === botId && p.bot);
-    if (i < 0) throw new ApiError('Bot neexistuje');
-    r.lobby.players.splice(i, 1);
-    delete r.bots[String(botId)];
+    const i = r.lobby.players.findIndex((p) => p.id === targetId && p.id !== r.lobby.host);
+    if (i < 0) throw new ApiError('Hráč neexistuje');
+    const [gone] = r.lobby.players.splice(i, 1);
+    delete r.bots[gone!.id];
+    delete r.tokens[gone!.id];
     return r;
   });
 }
+
+/** Kept for the API route name: removing a bot is removing a player. */
+export const removeBot = removePlayer;
 
 export async function postChat(code: string, playerId: unknown, token: unknown, text: unknown) {
   const t = String(text ?? '').trim().slice(0, 300);
@@ -163,6 +168,8 @@ export interface ClientView {
   game: PlayerView | null;
   chat: ChatMessage[];
   serverTime: number;
+  /** Realtime channel key for this game (see pingKey). */
+  ping: string;
 }
 
 export async function getView(code: string, playerId: unknown, token: unknown): Promise<ClientView> {
@@ -185,6 +192,7 @@ export async function getView(code: string, playerId: unknown, token: unknown): 
     game: row.state ? viewFor(row.state, me) : null,
     chat: row.chat.slice(-100),
     serverTime: now,
+    ping: pingKey(row.code),
   };
 }
 
