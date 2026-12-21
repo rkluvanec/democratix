@@ -520,8 +520,13 @@ function PlayTitle({ g, lp }: { g: PlayerView; lp: LastPlay }) {
   const p = byId(g, lp.player);
   const c = lp.cardId ? CARD_BY_ID[lp.cardId] : null;
   const who = <strong style={{ color: playerColor(g.players, p.id) }}>{p.id === g.me ? 'Ty' : p.name}</strong>;
-  if (lp.kind === 'timeout') return <span>{who} nestihol ťah – karta odhodená</span>;
-  if (lp.kind === 'discard' || !c) return <span>{who} odhadzuje kartu (nemal čo zahrať)</span>;
+  if (lp.kind === 'timeout') return <span>{who}: čas na ťah vypršal – karta odhodená</span>;
+  if (lp.kind === 'discard' || !c)
+    return (
+      <span>
+        {who} {p.id === g.me ? 'odhadzuješ' : 'odhadzuje'} kartu (žiadna sa nedala zahrať)
+      </span>
+    );
   return (
     <span>
       {who} {p.id === g.me ? 'hráš' : 'hrá'} {c.kind === 'promise' ? 'sľub' : 'aktivitu'} <strong>{c.name}</strong>
@@ -553,7 +558,8 @@ function mergeLog(log: LogEntry[], plays: LastPlay[], players: PublicPlayer[]): 
   const used = new Set<number>();
   const name = (id: string) => players.find((p) => p.id === id)?.name ?? '';
   const isTitle = (lp: LastPlay, msg: string) =>
-    msg.startsWith(`${name(lp.player)} hrá `) || msg === `${name(lp.player)} odhadzuje kartu` || msg === `${name(lp.player)} nestihol ťah, karta odhodená`;
+    msg.startsWith(`${name(lp.player)} hrá `) || msg === `${name(lp.player)} odhadzuje kartu` || msg === `${name(lp.player)}: čas na ťah vypršal, karta odhodená` ||
+    msg === `${name(lp.player)} nestihol ťah, karta odhodená`;
   const out: LogItem[] = [];
   for (let i = log.length - 1; i >= 0; i--) {
     const l = log[i]!;
@@ -1071,6 +1077,7 @@ function ActionPrompt({
   onCancel: () => void;
 }) {
   const cs = g.campaign!;
+  const phone = useContext(PhoneContext);
   if (myPending?.type === 'autoVoter')
     return (
       <>
@@ -1120,8 +1127,8 @@ function ActionPrompt({
   return (
     <>
       <span className="muted">
-        Na ťahu je <strong style={{ color: playerColor(g.players, cur.id) }}>{cur.name}</strong>. Jeho zahrané karty uvidíš vedľa plánika
-        aj v prehľade ťahov.
+        Na ťahu: <strong style={{ color: playerColor(g.players, cur.id) }}>{cur.name}</strong>. Zahrané karty sa ukážu{' '}
+        {phone ? 'na mieste tvojich kariet' : 'vedľa plánika'} a v priebehu hry.
       </span>
       {me && <DeckInfo me={me} />}
     </>
@@ -1571,7 +1578,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                           </CardView>
                         </div>
                         {hit.length > 0 && (
-                          <span className="badge hit-badge" title={hit.map((h) => `${byId(g, h.by).name} odstránil poslanca hráča ${byId(g, h.target).name}`).join(', ')}>
+                          <span className="badge hit-badge" title={hit.map((h) => `${byId(g, h.by).name}: odstránený poslanec hráča ${byId(g, h.target).name}`).join(', ')}>
                             {hit.some((h) => h.blocked) ? 'ZABLOKOVANÝ' : `−${hit.length} poslanec`}
                           </span>
                         )}
@@ -1585,7 +1592,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                               <>
                                 <button
                                   disabled={myIdle <= 0 || myPending || refused}
-                                  title={refused ? 'Majiteľ tvoju pomoc tento rok odmietol' : owner.id === me.id ? 'Pridať poslanca' : 'Požiadať o pridanie poslanca'}
+                                  title={refused ? 'Tvoja pomoc je tento rok odmietnutá' : owner.id === me.id ? 'Pridať poslanca' : 'Požiadať o pridanie poslanca'}
                                   onClick={() => act({ type: 'place', cardId: pr.cardId })}
                                 >
                                   +
