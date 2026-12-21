@@ -120,6 +120,25 @@ export async function startGame(code: string, playerId: unknown, token: unknown)
   });
 }
 
+/** Ended game: the room goes back to its lobby so the same players can play again. */
+export async function backToLobby(code: string, playerId: unknown, token: unknown) {
+  await mutate(code, (r) => {
+    const me = auth(r, playerId, token);
+    if (!me) throw new ApiError('Neplatné prihlásenie', 403);
+    if (!r.state) return null; // already in the lobby
+    if (r.state.phase !== 'ended') throw new ApiError('Hra ešte neskončila');
+    r.state = null;
+    // Bots start the next game with a clean plan and a fresh call budget.
+    for (const m of Object.values(r.bots)) {
+      m.notes = '';
+      m.history = [];
+      m.calls = 0;
+      m.helpYear = undefined;
+    }
+    return r;
+  });
+}
+
 export async function act(code: string, playerId: unknown, token: unknown, action: Action) {
   await mutate(code, (r) => {
     const me = auth(r, playerId, token);

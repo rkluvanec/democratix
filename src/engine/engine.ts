@@ -16,6 +16,7 @@ import {
 } from './orientations';
 import { pick, randInt, shuffle } from './rng';
 import {
+  BRIEFING_REVEAL_MS,
   COALITION_ROUNDS,
   DEFAULT_TIMERS,
   FIGURES_PER_PLAYER,
@@ -410,14 +411,20 @@ function startTurn(s: GameState, now: number) {
   const cs = s.campaign!;
   cs.drawn = false;
   cs.pending = null;
-  // Skip players that have nothing to do; end campaign on deadlock.
-  for (let guard = 0; guard <= s.players.length; guard++) {
+  // A player with an empty hand only draws (rules: draw at the end of the turn).
+  // Skip players that have nothing to do; end the campaign when nobody can do anything.
+  for (let idleTurns = 0; idleTurns <= s.players.length; ) {
     const p = currentPlayer(s);
+    let progressed = false;
     if (!p.eliminated) {
-      if (p.hand.length === 0) drawCards(s, p, 1);
       if (p.hand.length > 0) {
         s.deadline = now + s.timers.campaignTurn;
         return;
+      }
+      if (p.deck.length > 0 && !p.restrict.noDraw) {
+        drawCards(s, p, 1);
+        log(s, now, `${p.name} nemá kartu v ruke, iba si ťahá`);
+        progressed = true;
       }
       if (allPromisesPlayed(s) && freeCells(s, p).length > 0 && p.supply > 0) {
         cs.drawn = true;
@@ -426,8 +433,11 @@ function startTurn(s: GameState, now: number) {
         return;
       }
     }
+    idleTurns = progressed ? 0 : idleTurns + 1;
     p.restrict = { noPromise: false, onlyPromise: false, noDraw: false };
-    cs.current = (cs.current + cs.dir + s.players.length) % s.players.length;
+    const override = cs.nextOverride ? s.players.findIndex((x) => x.id === cs.nextOverride) : -1;
+    cs.nextOverride = null;
+    cs.current = override >= 0 ? override : (cs.current + cs.dir + s.players.length) % s.players.length;
   }
   log(s, now, 'Nikto už nemôže získať voliča.');
   startElections(s, now);
@@ -839,18 +849,24 @@ function startBriefing(s: GameState, now: number) {
   const K = Object.entries(revealed).filter(([, o]) => o.card === 'kritika');
   const A = Object.entries(revealed).filter(([, o]) => o.card === 'antikampan');
   const sumK = K.reduce((acc, [, o]) => acc + o.count, 0);
+  const points: Record<string, number> = {};
+  log(s, now, `Rok ${g.year}: tlačový brífing`);
   for (const [pid, o] of K) {
     const pts = A.length === 0 && K.length >= 2 ? o.count : 0;
+    points[pid] = pts;
     award(s, pid, pts, now, 'Konštruktívna kritika');
   }
   for (const [pid, o] of A) {
     const pts = sumK + (A.length === 1 ? o.count : 0);
+    points[pid] = pts;
     award(s, pid, pts, now, 'Antikampaň');
   }
+  g.briefing = { year: g.year, points, removals: [] };
   g.pendingRemovals = K.map(([pid]) => pid).filter((pid) => removableTargets(s, pid).length > 0);
-  log(s, now, `Rok ${g.year}: tlačový brífing`);
-  if (g.pendingRemovals.length === 0) startCaucus(s, now);
-  else s.deadline = now + s.timers.briefing;
+  // Nothing revealed: nothing to show, go straight to the caucus.
+  if (!K.length && !A.length) return startCaucus(s, now);
+  // Critics choose first; then everybody gets a moment to see the result.
+  s.deadline = now + (g.pendingRemovals.length ? s.timers.briefing : BRIEFING_REVEAL_MS);
 }
 
 function removableTargets(s: GameState, pid: string) {
@@ -875,11 +891,20 @@ function briefingAction(s: GameState, p: PlayerState, a: Action, now: number) {
   if (a.type === 'criticize') {
     if (!removableTargets(s, p.id).some((t) => t.cardId === a.cardId && t.target === a.target))
       fail('Tohto poslanca nemôžeš odstrániť');
-    g.promises[a.cardId]!.staff[a.target]!--;
-    log(s, now, `${p.name} odstraňuje poslanca hráča ${player(s, a.target).name} zo sľubu ${card(a.cardId).name}`);
+    const pr = g.promises[a.cardId]!;
+    const ready = staffTotal(pr) >= value(pr.cardId);
+    pr.staff[a.target]!--;
+    const blocked = ready && staffTotal(pr) < value(pr.cardId);
+    (g.briefing ??= { year: g.year, points: {}, removals: [] }).removals.push({ by: p.id, target: a.target, cardId: a.cardId, blocked });
+    log(
+      s,
+      now,
+      `${p.name} odstraňuje poslanca hráča ${player(s, a.target).name} zo sľubu ${card(a.cardId).name}` +
+        (blocked ? ' – sľub nepôjde na hlasovanie' : ''),
+    );
   } else if (a.type !== 'skipCriticize') fail('Neplatná akcia na brífingu');
   g.pendingRemovals = g.pendingRemovals.filter((id) => id !== p.id);
-  if (g.pendingRemovals.length === 0) startCaucus(s, now);
+  if (g.pendingRemovals.length === 0) s.deadline = now + BRIEFING_REVEAL_MS;
 }
 
 function startCaucus(s: GameState, now: number) {

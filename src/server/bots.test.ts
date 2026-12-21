@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrategyBot, STYLES } from '@/engine/strategy';
 import { runBots } from './bots';
-import { act, addBot, createLobby, getView, postChat, removeBot, startGame } from './games';
+import { act, addBot, backToLobby, createLobby, getView, postChat, removeBot, startGame } from './games';
 import type { LlmCall, LlmRequest } from './llm';
 import { load } from './rows';
 
@@ -72,6 +72,13 @@ describe('AI players', () => {
     expect(row.state!.phase).toBe('ended');
     expect(calls).toHaveLength(0);
     expect(row.chat.every((m) => !m.bot)).toBe(true);
+    // Back to the lobby with the same players, then a new game can start.
+    await backToLobby(host.code, host.playerId, host.token);
+    const v = await getView(host.code, host.playerId, host.token);
+    expect(v.game).toBeNull();
+    expect(v.lobby.players).toHaveLength(4);
+    await startGame(host.code, host.playerId, host.token);
+    expect((await load(host.code)).state!.phase).not.toBe('ended');
   });
 
   it('lets the LLM pick moves, chat and keep notes', async () => {

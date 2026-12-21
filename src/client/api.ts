@@ -65,6 +65,8 @@ export const api = {
     call<ClientView>(`/api/games/${code}?p=${encodeURIComponent(s?.playerId ?? '')}`, { token: s?.token }),
   start: (s: Session) =>
     call(`/api/games/${s.code}/start`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId }) }),
+  backToLobby: (s: Session) =>
+    call(`/api/games/${s.code}/lobby`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId }) }),
   addBot: (s: Session, level: BotLevel) =>
     call(`/api/games/${s.code}/bots`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId, level }) }),
   removeBot: (s: Session, botId: string) =>
