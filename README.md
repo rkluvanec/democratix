@@ -11,7 +11,7 @@ Online verzia spoločenskej hry Democratix (3–5 hráčov, real-time, lobby s k
   - `bot.ts` – náhodný bot (testy, základ pre AI hráčov).
 - Plán: Next.js na Verceli + Supabase (Postgres + Realtime).
 
-- `graphics/` – zdrojová grafika (PNG s orezovými značkami): `cards/<orientácia>/0-8.png` (0 = karta orientácie), `goals/<ekon>-<spol>.png`, `board/`, `ui/`, `misc/`.
+- `graphics/` – zdrojová grafika (PNG s orezovými značkami): `cards/<orientácia>/0-8.png` (0 = karta orientácie), `goals/<ekon>-<spol>.png`, `board/`, `ui/`.
 - `public/` – optimalizované WebP pre web (orezané). Generuje sa z `graphics/`.
 
 ## Predpoklady (treba potvrdiť)
