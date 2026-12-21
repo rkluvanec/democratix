@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CARD_BY_ID } from './cards';
 import { botAction } from './bot';
 import { apply, createGame, tick, GameError, type Action } from './engine';
 import { cellIndex, comboKey, isFullCenter, spectrum, defaultGoal } from './orientations';
@@ -96,7 +97,7 @@ describe('campaign', () => {
     const cur = g.players[g.campaign!.current]!;
     const other = g.players.find((p) => p.id !== cur.id)!;
     expect(() => apply(g, other.id, { type: 'discard', cardId: other.hand[0]! }, 0)).toThrow(GameError);
-    const promise = cur.hand.find((id) => id.includes('-sl-'));
+    const promise = cur.hand.find((id) => CARD_BY_ID[id]!.kind === 'promise');
     if (promise) expect(() => apply(g, cur.id, { type: 'discard', cardId: cur.hand[0]! }, 0)).toThrow(/Musíš zahrať/);
   });
   it('ends exactly at 15 voters', () => {
@@ -181,20 +182,20 @@ function withCoalition(promises: Record<string, string[]>): GameState {
 
 describe('committees', () => {
   it('limits 1 new poslanec per promise per year and asks owner for foreign ones', () => {
-    let s = withCoalition({ p0: ['socialisti-sl-3'], p1: ['humanisti-sl-2'] });
-    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-3' });
-    expect(() => act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-3' })).toThrow(/1 poslanca/);
-    s = act(s, 'p1', { type: 'place', cardId: 'socialisti-sl-3' });
+    let s = withCoalition({ p0: ['socialisti-6'], p1: ['humanisti-7'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-6' });
+    expect(() => act(s, 'p0', { type: 'place', cardId: 'socialisti-6' })).toThrow(/1 poslanca/);
+    s = act(s, 'p1', { type: 'place', cardId: 'socialisti-6' });
     expect(s.gov!.requests).toHaveLength(1);
     s = act(s, 'p0', { type: 'respond', requestId: s.gov!.requests[0]!.id, accept: true });
-    expect(s.gov!.promises['socialisti-sl-3']!.staff).toEqual({ p0: 1, p1: 1 });
+    expect(s.gov!.promises['socialisti-6']!.staff).toEqual({ p0: 1, p1: 1 });
   });
 });
 
 describe('briefing', () => {
   function briefing(opp: Record<string, ['kritika' | 'antikampan', number]>) {
-    let s = withCoalition({ p0: ['socialisti-sl-2'] });
-    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-2' });
+    let s = withCoalition({ p0: ['socialisti-7'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-7' });
     const before = Object.fromEntries(s.players.map((p) => [p.id, p.points]));
     for (const [pid, [card, count]] of Object.entries(opp)) s = act(s, pid, { type: 'setOpposition', card, count });
     for (const p of s.players) s = act(s, p.id, { type: 'ready', ready: true });
@@ -221,8 +222,8 @@ describe('briefing', () => {
   it('lone kritika only removes', () => {
     const { s, gained } = briefing({ p3: ['kritika', 3] });
     expect(gained.p3).toBe(0);
-    const s2 = act(s, 'p3', { type: 'criticize', cardId: 'socialisti-sl-2', target: 'p0' });
-    expect(s2.gov!.promises['socialisti-sl-2']!.staff.p0).toBe(0);
+    const s2 = act(s, 'p3', { type: 'criticize', cardId: 'socialisti-7', target: 'p0' });
+    expect(s2.gov!.promises['socialisti-7']!.staff.p0).toBe(0);
   });
   it('lone antikampaň scores own poslanci', () => {
     const { gained } = briefing({ p2: ['antikampan', 3] });
@@ -233,14 +234,14 @@ describe('briefing', () => {
 describe('voting', () => {
   it('scores owner per poslanec and voters by agreement', () => {
     // p0 owns a 1-value promise; staff it fully in year 1.
-    let s = withCoalition({ p0: ['socialisti-sl-1'] });
-    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-1' });
+    let s = withCoalition({ p0: ['socialisti-8'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-8' });
     for (const p of s.players) s = act(s, p.id, { type: 'ready', ready: true });
     expect(s.gov!.step).toBe('caucus');
-    s = act(s, 'p0', { type: 'order', cardIds: ['socialisti-sl-1'] });
+    s = act(s, 'p0', { type: 'order', cardIds: ['socialisti-8'] });
     const before = Object.fromEntries(s.players.map((p) => [p.id, p.points]));
     for (const p of s.players) s = act(s, p.id, { type: 'vote', yes: true });
-    expect(s.gov!.promises['socialisti-sl-1']!.done).toBe(true);
+    expect(s.gov!.promises['socialisti-8']!.done).toBe(true);
     expect(s.players.find((p) => p.id === 'p0')!.points - before.p0!).toBe(1);
     for (const p of s.players.slice(1)) {
       const d = p.points - before[p.id]!;
@@ -249,14 +250,14 @@ describe('voting', () => {
     }
   });
   it('needs majority of seats', () => {
-    let s = withCoalition({ p0: ['socialisti-sl-1'] });
-    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-sl-1' });
+    let s = withCoalition({ p0: ['socialisti-8'] });
+    s = act(s, 'p0', { type: 'place', cardId: 'socialisti-8' });
     for (const p of s.players) s = act(s, p.id, { type: 'ready', ready: true });
-    s = act(s, 'p0', { type: 'order', cardIds: ['socialisti-sl-1'] });
+    s = act(s, 'p0', { type: 'order', cardIds: ['socialisti-8'] });
     s = act(s, 'p0', { type: 'vote', yes: true }); // 5 seats
     s = tick(s, 10 ** 9);
-    expect(s.gov!.promises['socialisti-sl-1']!.done).toBe(false);
-    expect(s.gov!.promises['socialisti-sl-1']!.staff).toEqual({});
+    expect(s.gov!.promises['socialisti-8']!.done).toBe(false);
+    expect(s.gov!.promises['socialisti-8']!.staff).toEqual({});
   });
 });
 

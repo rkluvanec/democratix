@@ -26,7 +26,9 @@ export default function Home() {
 
   return (
     <main style={{ maxWidth: 420, margin: '10vh auto', padding: 16 }} className="col">
-      <h1 style={{ fontSize: 48, letterSpacing: 2 }}>DEMOCRATIX</h1>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/ui/back-wide.webp" alt="Democratix" style={{ width: '100%', borderRadius: 14 }} />
+      <h1 style={{ fontSize: 44, letterSpacing: 2, textAlign: 'center' }}>DEMOCRATIX</h1>
       <p className="muted">Vyskúšaj viesť kampaň, vyhrať voľby, zostaviť koalíciu a 4 roky vládnuť. 3 až 5 hráčov.</p>
       {error && <div className="error">{error}</div>}
       <label className="col">

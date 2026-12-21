@@ -145,3 +145,39 @@ export async function getView(code: string, playerId: unknown, token: unknown): 
     serverTime: now,
   };
 }
+
+/** Dev tool: run random bots for all players except `skip` until `until` (phase or gov step) is reached. */
+export async function devSimulate(code: string, until: string, maxSteps: number, skip?: string) {
+  const { botAction } = await import('@/engine/bot');
+  await mutate(code, (r) => {
+    if (!r.state) throw new ApiError('Hra ešte nezačala');
+    let s = r.state;
+    let now = Date.now();
+    const reached = () =>
+      s.phase === until ||
+      (s.phase === 'government' && s.gov?.step === until) ||
+      (until === 'myturn' && s.phase === 'campaign' && s.players[s.campaign!.current]!.id === skip && !s.campaign!.pending);
+    for (let i = 0; i < maxSteps && !reached() && s.phase !== 'ended'; i++) {
+      let acted = false;
+      for (const p of s.players) {
+        if (p.id === skip) continue;
+        const a = botAction(s, p.id);
+        if (a) {
+          s = apply(s, p.id, a, now);
+          acted = true;
+          break;
+        }
+      }
+      if (!acted) {
+        if (s.deadline === null) break;
+        now = Math.max(now, s.deadline);
+        s = tick(s, now);
+      }
+    }
+    // Give humans fresh timers.
+    if (s.deadline !== null) s.deadline = Date.now() + 120_000;
+    r.state = s;
+    return r;
+  });
+  return { ok: true };
+}

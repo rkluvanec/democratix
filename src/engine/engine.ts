@@ -1,6 +1,6 @@
 // Democratix rules engine. Pure: apply()/tick() return a new state.
 
-import { CARD_BY_ID, deckCards, type CardDef, type Effect } from './cards';
+import { CARD_BY_ID, TARGET_RULE, deckCards, type CardDef, type Effect, type EffectOp } from './cards';
 import {
   CELL_COUNT,
   ECON_IDS,
@@ -36,9 +36,12 @@ const fail = (msg: string): never => {
 
 export type Action =
   | { type: 'chooseExtra'; orientation: OrientationId }
-  | { type: 'play'; cardId: string; cells?: number[] }
+  | ({ type: 'play'; cardId: string } & PlayParams)
   | { type: 'discard'; cardId: string }
   | { type: 'autoVoter'; cell: number }
+  | { type: 'reorder'; order: string[] }
+  | { type: 'pickFromDeck'; cardId: string }
+  | { type: 'removeOwn'; cells: number[] }
   | { type: 'propose'; members: string[]; premier: string }
   | { type: 'skipProposal' }
   | { type: 'voteProposal'; accept: boolean }
@@ -171,6 +174,8 @@ export function createGame(
       eliminated: false,
       role: null,
       premier: false,
+      restrict: { noPromise: false, onlyPromise: false, noDraw: false },
+      lastActivity: null,
     };
     log(s, now, `${p.name}: ${ORIENTATIONS[d.econ].name} + ${ORIENTATIONS[d.social].name} (${comboName(combo)})`);
     return p;
@@ -194,7 +199,7 @@ function maybeStartCampaign(s: GameState, now: number) {
   if (s.players.some((p) => p.extraOptions.length > 0)) return;
   for (const p of s.players) buildDeck(s, p);
   s.phase = 'campaign';
-  s.campaign = { current: randInt(s, s.players.length), dir: 1, pendingAutoVoter: false };
+  s.campaign = { current: randInt(s, s.players.length), dir: 1, pending: null, nextOverride: null, drawn: false };
   log(s, now, `Predvolebná kampaň začína. Prvý na ťahu: ${s.players[s.campaign.current]!.name}`);
   startTurn(s, now);
 }
@@ -207,8 +212,9 @@ const currentPlayer = (s: GameState) => s.players[s.campaign!.current]!;
 const freeCells = (s: GameState, p: PlayerState) => spectrum(p.combo).filter((c) => s.board[c] === null);
 const convinceCells = (s: GameState, p: PlayerState) =>
   spectrum(p.combo).filter((c) => s.board[c] !== null && s.board[c] !== p.id);
+const voterCount = (s: GameState, pid: string) => s.board.filter((c) => c === pid).length;
 
-/** How many targets an effect must take right now (0 = no-op). */
+/** How many cells an effect must take right now (0 = no-op). */
 function effectCount(s: GameState, p: PlayerState, e: Effect): number {
   const left = TOTAL_VOTERS - boardCount(s);
   switch (e.op) {
@@ -216,13 +222,59 @@ function effectCount(s: GameState, p: PlayerState, e: Effect): number {
       return Math.min(e.n, freeCells(s, p).length, p.supply, left);
     case 'convince':
       return Math.min(e.n, convinceCells(s, p).length, p.supply);
+    case 'removeVoter':
+      return boardCount(s) > 0 ? 1 : 0;
+    default:
+      return 0;
+  }
+}
+
+export function targetsFor(s: GameState, p: PlayerState, op: EffectOp): PlayerState[] {
+  const rule = TARGET_RULE[op];
+  if (!rule) return [];
+  const mine = voterCount(s, p.id);
+  return s.players.filter(
+    (x) => !x.eliminated && (rule === 'any' || x.id !== p.id) && (rule !== 'richer' || voterCount(s, x.id) > mine),
+  );
+}
+
+/** Players whose last activity can be repeated by p. */
+export function repeatTargets(s: GameState, p: PlayerState): PlayerState[] {
+  return s.players.filter(
+    (x) => x.lastActivity !== null && card(x.lastActivity).effects.every((e) => e.op !== 'repeatLast') &&
+      card(x.lastActivity).effects.some((e) => effectUseful(s, p, e)),
+  );
+}
+
+/** Whether an effect can do anything right now. */
+function effectUseful(s: GameState, p: PlayerState, e: Effect): boolean {
+  switch (e.op) {
+    case 'gainVoters':
+    case 'convince':
+    case 'removeVoter':
+      return effectCount(s, p, e) > 0;
+    case 'takeFromDiscard':
+      return p.discard.length > 0;
+    case 'draw':
+    case 'peekReorder':
+    case 'tutor':
+      return p.deck.length > 0;
+    case 'discardFromHand':
+      return s.players.some((x) => !x.eliminated && x.hand.length > 0);
+    case 'forceRemove':
+      return targetsFor(s, p, 'forceRemove').length > 0;
+    case 'repeatLast':
+      return repeatTargets(s, p).length > 0;
+    default:
+      return true;
   }
 }
 
 export function canPlay(s: GameState, p: PlayerState, cardId: string): boolean {
   const c = card(cardId);
-  if (c.kind === 'promise') return true;
-  return c.effects.some((e) => effectCount(s, p, e) > 0);
+  if (c.kind === 'promise') return !p.restrict.noPromise;
+  if (p.restrict.onlyPromise) return false;
+  return c.effects.some((e) => effectUseful(s, p, e));
 }
 
 function allPromisesPlayed(s: GameState): boolean {
@@ -236,54 +288,172 @@ function placeVoter(s: GameState, p: PlayerState, cell: number) {
   p.supply--;
 }
 
-function applyEffects(s: GameState, p: PlayerState, c: CardDef, cells: number[], now: number) {
-  let cursor = 0;
+function removeVoterAt(s: GameState, cell: number) {
+  const prev = s.board[cell];
+  if (!prev) fail('Na políčku nie je volič');
+  player(s, prev!).supply++;
+  s.board[cell] = null;
+}
+
+function pickTarget(s: GameState, p: PlayerState, op: EffectOp, target: string | undefined): PlayerState {
+  const t = targetsFor(s, p, op).find((x) => x.id === target);
+  return t ?? fail('Vyber platného hráča');
+}
+
+function placeCells(s: GameState, p: PlayerState, e: Effect, cells: number[], now: number) {
+  const need = effectCount(s, p, e);
+  if (cells.length !== need) fail(need === 1 ? 'Vyber 1 políčko' : `Vyber ${need} políčka`);
+  if (new Set(cells).size !== cells.length) fail('Políčka sa opakujú');
+  const allowed = new Set(
+    e.op === 'gainVoters' ? freeCells(s, p) : e.op === 'convince' ? convinceCells(s, p) : s.board.flatMap((c, i) => (c ? [i] : [])),
+  );
+  for (const cell of cells) if (!allowed.has(cell)) fail('Toto políčko nemôžeš vybrať');
+  for (const cell of cells) {
+    const prev = s.board[cell];
+    if (e.op === 'removeVoter') {
+      removeVoterAt(s, cell);
+      log(s, now, `${p.name} odstraňuje voliča hráča ${player(s, prev!).name}`);
+      continue;
+    }
+    placeVoter(s, p, cell);
+    if (prev) log(s, now, `${p.name} presvedčil voliča hráča ${player(s, prev).name}`);
+    if (boardCount(s) >= TOTAL_VOTERS) return;
+  }
+}
+
+export interface PlayParams {
+  cells?: number[];
+  target?: string;
+  pick?: string;
+  sub?: PlayParams;
+}
+
+/** Applies a card's effects; returns the effective activity card id (for repeats). */
+function applyEffects(s: GameState, p: PlayerState, c: CardDef, prm: PlayParams, now: number, depth = 0): string {
+  const cs = s.campaign!;
+  let effective = c.id;
   for (const e of c.effects) {
-    if (boardCount(s) >= TOTAL_VOTERS && e.op === 'gainVoters') break;
-    const need = effectCount(s, p, e);
-    const chosen = cells.slice(cursor, cursor + need);
-    cursor += need;
-    if (chosen.length !== need) fail(`Vyber ${need} políčok`);
-    if (new Set(chosen).size !== chosen.length) fail('Políčka sa opakujú');
-    const allowed = new Set(e.op === 'gainVoters' ? freeCells(s, p) : convinceCells(s, p));
-    for (const cell of chosen) {
-      if (!allowed.has(cell)) fail('Na toto políčko nemôžeš položiť voliča');
-      const prev = s.board[cell];
-      placeVoter(s, p, cell);
-      allowed.delete(cell);
-      if (prev) log(s, now, `${p.name} presvedčil voliča hráča ${player(s, prev).name}`);
-      if (boardCount(s) >= TOTAL_VOTERS) return;
+    if (boardCount(s) >= TOTAL_VOTERS) break;
+    switch (e.op) {
+      case 'gainVoters':
+      case 'convince':
+      case 'removeVoter':
+        placeCells(s, p, e, prm.cells ?? [], now);
+        break;
+      case 'takeFromDiscard': {
+        const i = p.discard.indexOf(prm.pick ?? '');
+        if (i < 0) fail('Vyber kartu z odhadzovacieho balíčka');
+        p.hand.push(p.discard.splice(i, 1)[0]!);
+        break;
+      }
+      case 'blockPromise':
+      case 'onlyPromise':
+      case 'noDraw': {
+        const t = pickTarget(s, p, e.op, prm.target);
+        const key = e.op === 'blockPromise' ? 'noPromise' : e.op;
+        t.restrict[key] = true;
+        const what = { blockPromise: 'nemôže zahrať sľub', onlyPromise: 'môže zahrať iba sľub', noDraw: 'nebude ťahať kartu' }[e.op];
+        log(s, now, `${t.name} na svojom ťahu ${what}`);
+        break;
+      }
+      case 'reverse':
+        cs.dir = cs.dir === 1 ? -1 : 1;
+        log(s, now, 'Poradie hry sa otáča');
+        break;
+      case 'chooseNext': {
+        const t = pickTarget(s, p, e.op, prm.target);
+        cs.nextOverride = t.id;
+        log(s, now, `Na ťahu bude ${t.name}`);
+        break;
+      }
+      case 'draw':
+        drawCards(s, p, e.n);
+        break;
+      case 'peekReorder':
+        cs.pending = { type: 'reorder', player: p.id, cards: p.deck.slice(0, e.n) };
+        break;
+      case 'tutor':
+        cs.pending = { type: 'tutor', player: p.id };
+        break;
+      case 'repeatLast': {
+        if (depth > 0) break;
+        const t = repeatTargets(s, p).find((x) => x.id === prm.target) ?? fail('Vyber hráča, ktorého aktivitu zopakuješ');
+        const rep = card(t.lastActivity!);
+        log(s, now, `${p.name} opakuje aktivitu ${rep.name}`);
+        effective = applyEffects(s, p, rep, prm.sub ?? {}, now, depth + 1);
+        break;
+      }
+      case 'forceRemove': {
+        const t = pickTarget(s, p, e.op, prm.target);
+        const count = Math.min(e.n, voterCount(s, t.id));
+        cs.pending = { type: 'removeOwn', player: t.id, count };
+        log(s, now, `${t.name} musí odstrániť ${count} voličov`);
+        break;
+      }
+      case 'discardFromHand': {
+        const t = pickTarget(s, p, e.op, prm.target);
+        if (t.hand.length) {
+          const id = t.hand.splice(randInt(s, t.hand.length), 1)[0]!;
+          t.discard.push(id);
+          log(s, now, `${t.name} odhadzuje kartu ${card(id).name}`);
+        }
+        break;
+      }
     }
   }
-  if (cursor !== cells.length) fail('Príliš veľa vybraných políčok');
+  return effective;
 }
 
 function startTurn(s: GameState, now: number) {
   const cs = s.campaign!;
+  cs.drawn = false;
+  cs.pending = null;
   // Skip players that have nothing to do; end campaign on deadlock.
   for (let guard = 0; guard <= s.players.length; guard++) {
     const p = currentPlayer(s);
-    const autoVoter = allPromisesPlayed(s) && freeCells(s, p).length > 0 && p.supply > 0;
-    if (p.hand.length > 0 || autoVoter) {
-      cs.pendingAutoVoter = p.hand.length === 0 && autoVoter;
-      s.deadline = now + s.timers.campaignTurn;
-      return;
+    if (!p.eliminated) {
+      if (p.hand.length === 0) drawCards(s, p, 1);
+      if (p.hand.length > 0) {
+        s.deadline = now + s.timers.campaignTurn;
+        return;
+      }
+      if (allPromisesPlayed(s) && freeCells(s, p).length > 0 && p.supply > 0) {
+        cs.drawn = true;
+        cs.pending = { type: 'autoVoter', player: p.id };
+        s.deadline = now + s.timers.campaignTurn;
+        return;
+      }
     }
+    p.restrict = { noPromise: false, onlyPromise: false, noDraw: false };
     cs.current = (cs.current + cs.dir + s.players.length) % s.players.length;
   }
   log(s, now, 'Nikto už nemôže získať voliča.');
   startElections(s, now);
 }
 
-function endTurn(s: GameState, now: number) {
+/** End of the current player's turn: draw, automatic voter, next player. */
+function finishTurn(s: GameState, now: number) {
   const cs = s.campaign!;
   const p = currentPlayer(s);
-  if (!cs.pendingAutoVoter && allPromisesPlayed(s) && freeCells(s, p).length > 0 && p.supply > 0) {
-    cs.pendingAutoVoter = true;
-    return; // same player places automatic voter
+  if (!cs.drawn) {
+    cs.drawn = true;
+    if (!p.restrict.noDraw) drawCards(s, p, 1);
   }
-  cs.pendingAutoVoter = false;
-  cs.current = (cs.current + cs.dir + s.players.length) % s.players.length;
+  if (allPromisesPlayed(s) && freeCells(s, p).length > 0 && p.supply > 0) {
+    cs.pending = { type: 'autoVoter', player: p.id };
+    s.deadline = now + s.timers.campaignTurn;
+    return;
+  }
+  advance(s, now);
+}
+
+function advance(s: GameState, now: number) {
+  const cs = s.campaign!;
+  currentPlayer(s).restrict = { noPromise: false, onlyPromise: false, noDraw: false };
+  cs.pending = null;
+  const override = cs.nextOverride ? s.players.findIndex((x) => x.id === cs.nextOverride) : -1;
+  cs.nextOverride = null;
+  cs.current = override >= 0 ? override : (cs.current + cs.dir + s.players.length) % s.players.length;
   startTurn(s, now);
 }
 
@@ -297,32 +467,66 @@ function checkCampaignEnd(s: GameState, now: number): boolean {
 
 function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
   const cs = s.campaign!;
-  if (currentPlayer(s).id !== p.id) fail('Nie si na ťahu');
-  if (a.type === 'autoVoter') {
-    if (!cs.pendingAutoVoter) fail('Teraz nedostávaš voliča');
-    if (!freeCells(s, p).includes(a.cell)) fail('Na toto políčko nemôžeš položiť voliča');
-    placeVoter(s, p, a.cell);
-    log(s, now, `${p.name} získava voliča`);
-    cs.pendingAutoVoter = false;
-    if (checkCampaignEnd(s, now)) return;
-    endTurnAfterAuto(s, now);
-    return;
+  const pend = cs.pending;
+  if (pend) {
+    if (pend.player !== p.id) fail('Teraz nie si na rade');
+    switch (pend.type) {
+      case 'autoVoter': {
+        if (a.type !== 'autoVoter') return fail('Polož svojho voliča');
+        if (!freeCells(s, p).includes(a.cell)) fail('Na toto políčko nemôžeš položiť voliča');
+        placeVoter(s, p, a.cell);
+        log(s, now, `${p.name} získava voliča`);
+        if (checkCampaignEnd(s, now)) return;
+        return advance(s, now);
+      }
+      case 'reorder': {
+        if (a.type !== 'reorder') return fail('Zoraď vrchné karty balíčka');
+        const ok = a.order.length === pend.cards.length && pend.cards.every((c) => a.order.includes(c));
+        if (!ok) fail('Neplatné poradie');
+        p.deck.splice(0, pend.cards.length, ...a.order);
+        cs.pending = null;
+        return finishTurn(s, now);
+      }
+      case 'tutor': {
+        if (a.type !== 'pickFromDeck') return fail('Vyber kartu z balíčka');
+        const i = p.deck.indexOf(a.cardId);
+        if (i < 0) fail('Táto karta nie je v balíčku');
+        p.hand.push(p.deck.splice(i, 1)[0]!);
+        p.deck = shuffle(s, p.deck);
+        cs.pending = null;
+        return finishTurn(s, now);
+      }
+      case 'removeOwn': {
+        if (a.type !== 'removeOwn') return fail('Vyber voličov, ktorých odstrániš');
+        const cells = [...new Set(a.cells)];
+        if (cells.length !== pend.count || cells.some((c) => s.board[c] !== p.id)) fail(`Vyber ${pend.count} svojich voličov`);
+        for (const c of cells) removeVoterAt(s, c);
+        log(s, now, `${p.name} odstraňuje ${cells.length} voličov`);
+        cs.pending = null;
+        return finishTurn(s, now);
+      }
+    }
   }
-  if (cs.pendingAutoVoter) fail('Najskôr polož voliča');
+  if (currentPlayer(s).id !== p.id) fail('Nie si na ťahu');
   if (a.type === 'play') {
     const i = p.hand.indexOf(a.cardId);
     if (i < 0) fail('Kartu nemáš v ruke');
     if (!canPlay(s, p, a.cardId)) fail('Túto kartu teraz nemôžeš zahrať');
     const c = card(a.cardId);
-    applyEffects(s, p, c, a.cells ?? [], now);
     p.hand.splice(i, 1);
+    log(s, now, `${p.name} hrá ${c.kind === 'promise' ? 'sľub' : 'aktivitu'} ${c.name}`);
+    const effective = applyEffects(s, p, c, a, now);
     if (c.kind === 'promise') p.promises.push(c.id);
-    else p.discard.push(c.id);
-    log(s, now, `${p.name} hrá ${c.name}`);
+    else {
+      p.discard.push(c.id);
+      p.lastActivity = effective;
+    }
     if (checkCampaignEnd(s, now)) return;
-    drawCards(s, p, 1);
-    endTurn(s, now);
-    return;
+    if (cs.pending) {
+      s.deadline = now + s.timers.campaignTurn;
+      return;
+    }
+    return finishTurn(s, now);
   }
   if (a.type === 'discard') {
     const i = p.hand.indexOf(a.cardId);
@@ -331,34 +535,36 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
     p.hand.splice(i, 1);
     p.discard.push(a.cardId);
     log(s, now, `${p.name} odhadzuje kartu`);
-    drawCards(s, p, 1);
-    endTurn(s, now);
-    return;
+    return finishTurn(s, now);
   }
   fail('Neplatná akcia v kampani');
 }
 
-function endTurnAfterAuto(s: GameState, now: number) {
-  const cs = s.campaign!;
-  cs.pendingAutoVoter = false;
-  cs.current = (cs.current + cs.dir + s.players.length) % s.players.length;
-  startTurn(s, now);
-}
-
 function campaignTimeout(s: GameState, now: number) {
   const cs = s.campaign!;
-  const p = currentPlayer(s);
-  if (cs.pendingAutoVoter) {
-    campaignAction(s, p, { type: 'autoVoter', cell: pick(s, freeCells(s, p)) }, now);
-    return;
+  const pend = cs.pending;
+  if (pend) {
+    const p = player(s, pend.player);
+    switch (pend.type) {
+      case 'autoVoter':
+        return campaignAction(s, p, { type: 'autoVoter', cell: pick(s, freeCells(s, p)) }, now);
+      case 'reorder':
+        return campaignAction(s, p, { type: 'reorder', order: pend.cards }, now);
+      case 'tutor':
+        return campaignAction(s, p, { type: 'pickFromDeck', cardId: pick(s, p.deck) }, now);
+      case 'removeOwn': {
+        const own = shuffle(s, s.board.flatMap((c, i) => (c === p.id ? [i] : [])));
+        return campaignAction(s, p, { type: 'removeOwn', cells: own.slice(0, pend.count) }, now);
+      }
+    }
   }
-  // Timeout: discard a random card (penalty), then continue.
+  // Timeout: discard a random card (penalty), then finish the turn.
+  const p = currentPlayer(s);
   const id = pick(s, p.hand);
   p.hand.splice(p.hand.indexOf(id), 1);
   p.discard.push(id);
   log(s, now, `${p.name} nestihol ťah, karta odhodená`);
-  drawCards(s, p, 1);
-  endTurn(s, now);
+  finishTurn(s, now);
 }
 
 // ---------------------------------------------------------------------------

@@ -54,13 +54,30 @@ export interface PlayerState {
   eliminated: boolean;
   role: Role | null;
   premier: boolean;
+  /** Campaign restrictions applying to this player's next turn. */
+  restrict: { noPromise: boolean; onlyPromise: boolean; noDraw: boolean };
+  /** Last activity card this player played (effective card for repeats). */
+  lastActivity: string | null;
 }
+
+export type CampaignPending =
+  /** Current player places an automatic voter (after all promises are played). */
+  | { type: 'autoVoter'; player: string }
+  /** Player reorders the top cards of their deck (hidden from others). */
+  | { type: 'reorder'; player: string; cards: string[] }
+  /** Player picks any card from their deck (deck shown to them only). */
+  | { type: 'tutor'; player: string }
+  /** Target must remove `count` of their own voters. */
+  | { type: 'removeOwn'; player: string; count: number };
 
 export interface CampaignState {
   current: number; // index into players
   dir: 1 | -1;
-  /** Player must place an automatic voter (after all promises are played). */
-  pendingAutoVoter: boolean;
+  pending: CampaignPending | null;
+  /** Player chosen to be next (Dochádzanie za prácou etc.). */
+  nextOverride: string | null;
+  /** Whether the current player already drew at the end of the turn. */
+  drawn: boolean;
 }
 
 export interface CoalitionProposal {
