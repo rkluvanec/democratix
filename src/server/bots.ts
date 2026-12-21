@@ -83,17 +83,24 @@ function chatLines(chat: ChatMessage[]) {
   return last.length ? last.map((m) => `${m.name}${m.bot ? ' [bot]' : ''}: ${m.text}`).join('\n') : '(zatiaľ nič)';
 }
 
-function promptInput(row: GameRow, s: GameState, pid: string, question: string, options: Action[] | null) {
+function lobbyState(row: GameRow, pid: string) {
+  const players = row.lobby.players.map(
+    (p) => `- ${p.name}${p.bot ? ' [bot]' : ''}${p.id === pid ? ' (ty)' : ''}${p.id === row.lobby.host ? ' (zakladateľ)' : ''}`,
+  );
+  return `Hra ešte nezačala, ste v lobby. Strany a cieľové karty sa rozdelia náhodne po spustení hry, preto nič konkrétne o svojej strane zatiaľ nevieš.\nHráči (${row.lobby.players.length}/5):\n${players.join('\n')}`;
+}
+
+function promptInput(row: GameRow, s: GameState | null, pid: string, question: string, options: Action[] | null) {
   const mem = row.bots[pid] ?? newMemory();
   const botIds = row.lobby.players.filter((p) => p.bot).map((p) => p.id);
   const parts = [
-    `STAV HRY\n${describeState(s, pid, { botIds })}`,
+    `STAV HRY\n${s ? describeState(s, pid, { botIds }) : lobbyState(row, pid)}`,
     `TVOJ ZÁPISNÍK\n${mem.notes || '(prázdny)'}`,
     `TVOJE POSLEDNÉ ROZHODNUTIA\n${mem.history.map((h) => `- ${h}`).join('\n') || '(žiadne)'}`,
     `CHAT (najnovšie dole)\n${chatLines(row.chat)}`,
     `ÚLOHA\n${question}`,
   ];
-  if (options)
+  if (s && options)
     parts.push(
       `MOŽNOSTI\n${options.map((a, i) => `${i}) ${describeAction(s, pid, a)}${i === 0 ? ' [odporúčanie výpočtu]' : ''}`).join('\n')}\nDo "choice" daj číslo možnosti.`,
     );
@@ -204,30 +211,32 @@ function mentions(text: string, name: string) {
 /** One task per bot that has something to do right now. */
 function tasks(row: GameRow, now: number): Task[] {
   const s = row.state;
-  if (!s || s.phase === 'ended') return [];
+  if (s?.phase === 'ended') return [];
   const out: Task[] = [];
   const llm = llmEnabled() && Object.values(row.bots).reduce((a, m) => a + m.calls, 0) < maxCalls();
   for (const lp of row.lobby.players) {
     if (!lp.bot) continue;
-    const p = s.players.find((x) => x.id === lp.id);
-    if (!p || p.eliminated) continue;
     const level = lp.bot;
-    const bot = new StrategyBot(STYLE_FOR[level]);
-    const heur = bot.act(s, p.id);
-    if (heur) {
-      const d = llm && level !== 'easy' ? decision(row, s, p.id, level, heur, bot) : null;
-      out.push({ pid: p.id, level, heur, options: d?.options ?? null, question: d?.question ?? '', helpYear: d?.helpYear });
-      continue;
+    if (s) {
+      const p = s.players.find((x) => x.id === lp.id);
+      if (!p || p.eliminated) continue;
+      const bot = new StrategyBot(STYLE_FOR[level]);
+      const heur = bot.act(s, p.id);
+      if (heur) {
+        const d = llm && level !== 'easy' ? decision(row, s, p.id, level, heur, bot) : null;
+        out.push({ pid: p.id, level, heur, options: d?.options ?? null, question: d?.question ?? '', helpYear: d?.helpYear });
+        continue;
+      }
     }
-    // Chat replies.
-    const mem = row.bots[p.id] ?? newMemory();
+    // Chat replies (also in the lobby).
+    const mem = row.bots[lp.id] ?? newMemory();
     if (!llm || mem.spoke >= MAX_SPOKE || now - mem.lastSpokeAt < CHAT_COOLDOWN_MS) continue;
-    if (s.phase === 'government' && s.gov?.step === 'voting') continue;
-    const unseen = row.chat.filter((m) => m.id > mem.chatSeen && m.from !== p.id);
+    if (s?.phase === 'government' && s.gov?.step === 'voting') continue;
+    const unseen = row.chat.filter((m) => m.id > mem.chatSeen && m.from !== lp.id);
     const relevant = unseen.filter((m) => (m.bot || level === 'easy' ? mentions(m.text, lp.name) : true));
     if (!relevant.length) continue;
     out.push({
-      pid: p.id,
+      pid: lp.id,
       level,
       heur: null,
       options: null,
@@ -251,12 +260,12 @@ interface Outcome {
 }
 
 async function think(row: GameRow, task: Task, llm: LlmCall, now: number): Promise<Outcome> {
-  const s = row.state!;
+  const s = row.state;
   const chatSeen = row.chat.at(-1)?.id ?? 0;
   const base: Outcome = { task, action: task.heur, say: '', notes: null, called: false, chatSeen };
   const chatOnly = task.heur === null;
   if (!chatOnly && !task.options) return base;
-  const left = (s.deadline ?? now + 30_000) - now;
+  const left = (s?.deadline ?? now + 30_000) - now;
   const isVote = task.heur?.type === 'vote';
   const timeoutMs = chatOnly ? 15_000 : Math.max(2_000, Math.min(isVote ? 7_000 : 25_000, left - 2_500));
   const res = await llm({
@@ -278,9 +287,10 @@ async function think(row: GameRow, task: Task, llm: LlmCall, now: number): Promi
 /** Writes one bot outcome; tries the chosen action, then the heuristic one. */
 async function commit(code: string, o: Outcome) {
   await mutate(code, (r) => {
-    if (!r.state) return null;
     const t = Date.now();
-    const lp = r.lobby.players.find((p) => p.id === o.task.pid)!;
+    const lp = r.lobby.players.find((p) => p.id === o.task.pid);
+    if (!lp) return null; // bot was removed meanwhile
+    if (!r.state) return lobbyCommit(r, lp, o, t);
     let s = tick(r.state, t);
     let done: Action | null = null;
     let label = '';
@@ -316,6 +326,21 @@ async function commit(code: string, o: Outcome) {
   });
 }
 
+/** Lobby: a chat reply only (the game has not started yet). */
+function lobbyCommit(r: GameRow, lp: GameRow['lobby']['players'][number], o: Outcome, t: number) {
+  if (o.task.heur || !o.called) return null;
+  const mem = (r.bots[lp.id] ??= newMemory());
+  mem.calls++;
+  if (o.notes !== null) mem.notes = o.notes;
+  mem.chatSeen = Math.max(mem.chatSeen, o.chatSeen);
+  if (o.say) {
+    pushChat(r, { from: lp.id, name: lp.name, bot: true, text: o.say }, t);
+    mem.lastSpokeAt = t;
+    mem.spoke++;
+  }
+  return r;
+}
+
 /** Applies an expired deadline, if any. */
 async function tickRow(code: string): Promise<GameRow> {
   const now = Date.now();
@@ -331,7 +356,9 @@ const hasBots = (row: GameRow) => row.lobby.players.some((p) => p.bot);
 /** Lets AI players act until nobody has anything to do (or the time budget runs out). */
 export async function runBots(code: string, llm: LlmCall = callLlm, budgetMs = BUDGET_MS) {
   let row = await load(code);
-  if (!row.state || row.state.phase === 'ended' || !hasBots(row)) return;
+  if (row.state?.phase === 'ended' || !hasBots(row)) return;
+  // In the lobby only chat replies are possible: skip the lock when there is nothing to say.
+  if (!row.state && !tasks(row, Date.now()).length) return;
   const t0 = Date.now();
   if (!(await store().lockBots(row.code, t0 + LOCK_MS, t0))) return;
   try {
