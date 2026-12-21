@@ -8,7 +8,11 @@ Online verzia spoločenskej hry Democratix (3–5 hráčov, real-time, lobby s k
   - `cards.ts` – všetkých 80 kariet (10 balíčkov × 8) s textom a interným efektom.
   - `engine.ts` – príprava, kampaň, voľby, koalícia, vládne obdobie (výbory, brífing, grémium, hlasovanie), časovače.
   - `view.ts` – pohľad pre hráča (skryté karty v ruke, lícom dolu položené opozičné karty, hlasy).
-  - `bot.ts` – náhodný bot (testy, základ pre AI hráčov).
+  - `bot.ts` – náhodný bot (testy).
+  - `strategy.ts` – heuristický bot so štýlmi hry (Budovateľ, Expert, Ľahký…), kandidáti ťahov pre AI hráčov.
+  - `describe.ts` – slovenský popis stavu a ťahov z pohľadu hráča (pre LLM).
+- `src/server/bots.ts` – AI hráči: heuristika + voliteľne OpenAI (výber z kandidátov, chat, zápisník).
+- `sim/` – simulátor turnajov botov (`npx esbuild sim/run.ts --bundle --platform=node --format=esm --outfile=/tmp/sim.mjs && node /tmp/sim.mjs mixed 500`).
 - Plán: Next.js na Verceli + Supabase (Postgres + Realtime).
 
 - `graphics/` – zdrojová grafika (PNG s orezovými značkami): `cards/<orientácia>/0-8.png` (0 = karta orientácie), `goals/<ekon>-<spol>.png`, `board/`, `ui/`.
@@ -35,10 +39,19 @@ npm run typecheck
 ```
 
 ## Nasadenie (Vercel + Supabase)
-1. V Supabase vytvor projekt a spusti `supabase/migrations/001_init.sql` (SQL editor).
+1. V Supabase vytvor projekt a spusti migrácie zo `supabase/migrations/` (SQL editor), v poradí.
 2. Vo Verceli importuj repozitár a nastav premenné prostredia z `.env.example`:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
 3. Deploy. Bez Supabase na Verceli hra fungovať nebude (pamäť servera sa medzi požiadavkami nezdieľa).
+
+## AI hráči (boti)
+- Zakladateľ v lobby pridá bota a zvolí úroveň: Ľahký, Stredný, Ťažký. Boti majú v mene „Bot“ a odznak BOT.
+- Bot vždy vie odohrať legálny ťah heuristikou (`strategy.ts`). S `OPENAI_API_KEY` vyberá Stredný a Ťažký bot ťah z 5 kandidátov cez OpenAI Responses API, píše do chatu, vyjednáva a vedie si zápisník (pamäť v `dx_games.bots`). Ťažký smie blafovať a porušiť dohodu. Ľahký len chatuje, keď ho niekto osloví.
+- Ak OpenAI neodpovie včas (hlasovanie ~7 s, inak max. 25 s), odohrá sa ťah heuristiky.
+- Boti bežia na serveri po každej požiadavke (`after()`), jedna inštancia naraz vďaka zámku `dx_games.bot_lock`.
+- Chat je v každej roomke (aj v lobby), počas hlasovania je vypnutý.
+- Premenné: `OPENAI_API_KEY`, voliteľne `OPENAI_MODEL` (predvolene gpt-6-luna), `OPENAI_MODEL_HARD` (gpt-6.1-terra), `OPENAI_REASONING_EFFORT`, `DX_BOT_MAX_CALLS` (400).
+- Databáza: migrácia `supabase/migrations/002_bots_chat.sql`.
 
 ## Architektúra
 - Server je autoritatívny: celý stav hry je v tabuľke `dx_games` (iba service role), klient dostáva len svoj pohľad (`viewFor`).

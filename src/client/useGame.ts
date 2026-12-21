@@ -79,6 +79,22 @@ export function useGame(code: string) {
     [refresh],
   );
 
+  const sendChat = useCallback(
+    async (text: string) => {
+      if (!sessionRef.current) return false;
+      setError(null);
+      try {
+        await api.chat(sessionRef.current, text);
+        await refresh();
+        return true;
+      } catch (e) {
+        setError((e as Error).message);
+        return false;
+      }
+    },
+    [refresh],
+  );
+
   const setNewSession = useCallback(
     (s: Session) => {
       sessionRef.current = s;
@@ -88,5 +104,5 @@ export function useGame(code: string) {
     [refresh],
   );
 
-  return { session, setSession: setNewSession, view, error, setError, act, refresh, clockOffset };
+  return { session, setSession: setNewSession, view, error, setError, act, sendChat, refresh, clockOffset };
 }

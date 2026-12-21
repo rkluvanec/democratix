@@ -5,6 +5,8 @@ import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } fro
 import type { Action, PlayParams } from '@/engine/engine';
 import { ORIENTATIONS, spectrum } from '@/engine/orientations';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
+import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
+import { BotBadge, Chat } from './Chat';
 import { CardView, ComboBadge, Figure, Img, PlayerChip, goalImage, playerColor } from './ui';
 
 type Act = (a: Action) => Promise<void>;
@@ -13,6 +15,9 @@ interface Props {
   g: PlayerView;
   act: Act;
   clockOffset: number;
+  chat: ChatMessage[];
+  bots: Record<string, BotLevel>;
+  sendChat: ((text: string) => Promise<boolean>) | null;
 }
 
 const PHASE_NAME: Record<string, string> = {
@@ -48,7 +53,7 @@ function useCountdown(deadline: number | null, offset: number) {
 const byId = (g: PlayerView, id: string) => g.players.find((p) => p.id === id)!;
 const voters = (g: PlayerView, id: string) => g.board.filter((c) => c === id).length;
 
-export function Game({ g, act, clockOffset }: Props) {
+export function Game({ g, act, clockOffset, chat, bots, sendChat }: Props) {
   const me = g.players.find((p) => p.id === g.me) ?? null;
   const secs = useCountdown(g.deadline, clockOffset);
   return (
@@ -78,7 +83,13 @@ export function Game({ g, act, clockOffset }: Props) {
         {g.phase === 'ended' && <Ended g={g} />}
       </div>
       <div className="col" style={{ gap: 12 }}>
-        <Players g={g} />
+        <Players g={g} bots={bots} />
+        <Chat
+          chat={chat}
+          players={g.players}
+          send={sendChat}
+          disabled={g.phase === 'government' && g.gov?.step === 'voting' ? 'Počas hlasovania sa nediskutuje' : undefined}
+        />
         {me && (
           <div className="panel col">
             <h3>Tvoja strana</h3>
@@ -125,7 +136,7 @@ function YearTrack({ year }: { year: number }) {
 
 // ---------------------------------------------------------------------------
 
-function Players({ g }: { g: PlayerView }) {
+function Players({ g, bots }: { g: PlayerView; bots: Record<string, BotLevel> }) {
   return (
     <div className="panel col">
       <h3>Hráči</h3>
@@ -140,6 +151,7 @@ function Players({ g }: { g: PlayerView }) {
             </span>
           </div>
           <div className="row" style={{ gap: 4 }}>
+            {bots[p.id] && <BotBadge level={BOT_LEVEL_NAME[bots[p.id]!]} />}
             <ComboBadge combo={p.combo} />
             {p.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>PREMIÉR</span>}
             {p.role && <span className="badge">{p.role === 'coalition' ? 'KOALÍCIA' : 'OPOZÍCIA'}</span>}

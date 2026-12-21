@@ -3,16 +3,11 @@ import 'server-only';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { apply, createGame, GameError, tick, type Action } from '@/engine/engine';
 import { viewFor, type PlayerView } from '@/engine/view';
-import { store, type GameRow } from './store';
+import { botName, isBotLevel, newMemory } from './bots';
+import { ApiError, load, mutate, pushChat } from './rows';
+import { store, type ChatMessage, type GameRow } from './store';
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    public status = 400,
-  ) {
-    super(message);
-  }
-}
+export { ApiError };
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from({ length: 5 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
@@ -43,33 +38,17 @@ export async function createLobby(name: unknown): Promise<Session> {
       lobby: { host: playerId, players: [{ id: playerId, name: nm }] },
       tokens: { [playerId]: hash(token) },
       state: null,
+      chat: [],
+      bots: {},
     });
     if (ok) return { code, playerId, token };
   }
   throw new ApiError('Nepodarilo sa vytvoriť hru', 500);
 }
 
-async function load(code: string): Promise<GameRow> {
-  const row = await store().get(String(code).toUpperCase());
-  if (!row) throw new ApiError('Hra s týmto kódom neexistuje', 404);
-  return row;
-}
-
 function auth(row: GameRow, playerId: unknown, token: unknown): string | null {
   if (typeof playerId !== 'string' || typeof token !== 'string') return null;
   return row.tokens[playerId] === hash(token) ? playerId : null;
-}
-
-/** Read-modify-write with optimistic concurrency. */
-async function mutate(code: string, fn: (row: GameRow) => GameRow | null): Promise<GameRow> {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const row = await load(code);
-    const next = fn(structuredClone(row));
-    if (!next) return row;
-    next.version = row.version + 1;
-    if (await store().update(next)) return next;
-  }
-  throw new ApiError('Server je zaneprázdnený, skús znova', 409);
 }
 
 export async function joinLobby(code: string, name: unknown): Promise<Session> {
@@ -85,6 +64,48 @@ export async function joinLobby(code: string, name: unknown): Promise<Session> {
     return r;
   });
   return { code: row.code, playerId, token };
+}
+
+export async function addBot(code: string, playerId: unknown, token: unknown, level: unknown) {
+  if (!isBotLevel(level)) throw new ApiError('Neznáma úroveň bota');
+  await mutate(code, (r) => {
+    if (auth(r, playerId, token) !== r.lobby.host) throw new ApiError('Botov pridáva iba zakladateľ', 403);
+    if (r.state) throw new ApiError('Hra už začala');
+    if (r.lobby.players.length >= 5) throw new ApiError('Hra je plná (max. 5 hráčov)');
+    const id = newId();
+    r.lobby.players.push({ id, name: botName(r.lobby.players.map((p) => p.name)), bot: level });
+    r.bots[id] = newMemory();
+    return r;
+  });
+}
+
+export async function removeBot(code: string, playerId: unknown, token: unknown, botId: unknown) {
+  await mutate(code, (r) => {
+    if (auth(r, playerId, token) !== r.lobby.host) throw new ApiError('Botov odoberá iba zakladateľ', 403);
+    if (r.state) throw new ApiError('Hra už začala');
+    const i = r.lobby.players.findIndex((p) => p.id === botId && p.bot);
+    if (i < 0) throw new ApiError('Bot neexistuje');
+    r.lobby.players.splice(i, 1);
+    delete r.bots[String(botId)];
+    return r;
+  });
+}
+
+export async function postChat(code: string, playerId: unknown, token: unknown, text: unknown) {
+  const t = String(text ?? '').trim().slice(0, 300);
+  if (!t) throw new ApiError('Prázdna správa');
+  await mutate(code, (r) => {
+    const me = auth(r, playerId, token);
+    if (!me) throw new ApiError('Neplatné prihlásenie', 403);
+    const s = r.state;
+    if (s?.phase === 'government' && s.gov?.step === 'voting') throw new ApiError('Počas hlasovania sa nediskutuje');
+    const now = Date.now();
+    const mine = r.chat.filter((m) => m.from === me && now - m.at < 10_000).length;
+    if (mine >= 5) throw new ApiError('Píšeš príliš rýchlo');
+    const p = r.lobby.players.find((x) => x.id === me)!;
+    pushChat(r, { from: me, name: p.name, bot: false, text: t }, now);
+    return r;
+  });
 }
 
 export async function startGame(code: string, playerId: unknown, token: unknown) {
@@ -121,6 +142,7 @@ export interface ClientView {
   lobby: GameRow['lobby'];
   me: string | null;
   game: PlayerView | null;
+  chat: ChatMessage[];
   serverTime: number;
 }
 
@@ -142,6 +164,7 @@ export async function getView(code: string, playerId: unknown, token: unknown): 
     lobby: row.lobby,
     me,
     game: row.state ? viewFor(row.state, me) : null,
+    chat: row.chat.slice(-100),
     serverTime: now,
   };
 }

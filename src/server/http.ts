@@ -1,6 +1,6 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
-import { ApiError } from './games';
+import { ApiError } from './rows';
 
 export async function handle<T>(fn: () => Promise<T>) {
   try {

@@ -1,0 +1,75 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import type { ChatMessage } from './api';
+import { playerColor } from './ui';
+
+export function BotBadge({ level }: { level: string }) {
+  return (
+    <span className="badge" style={{ background: '#3fd0d4', color: '#000' }} title="Hráča ovláda počítač">
+      BOT · {level.toUpperCase()}
+    </span>
+  );
+}
+
+export function Chat({
+  chat,
+  players,
+  send,
+  disabled,
+}: {
+  chat: ChatMessage[];
+  players: { id: string }[];
+  /** Null when the viewer cannot write (spectator). */
+  send: ((text: string) => Promise<boolean>) | null;
+  /** Reason why writing is not allowed right now. */
+  disabled?: string;
+}) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const last = chat.at(-1)?.id ?? 0;
+  useEffect(() => {
+    box.current?.scrollTo({ top: box.current.scrollHeight });
+  }, [last]);
+  return (
+    <div className="panel col">
+      <h3>Chat</h3>
+      <div ref={box} className="col" style={{ gap: 4, maxHeight: 260, overflow: 'auto', fontSize: 13 }}>
+        {chat.length === 0 && <span className="muted">Zatiaľ ticho. Dohodnite sa na koalícii, hlasoch alebo pomoci.</span>}
+        {chat.map((m) => (
+          <div key={m.id} style={{ overflowWrap: 'anywhere' }}>
+            <strong style={{ color: playerColor(players, m.from) }}>{m.name}</strong>
+            {m.bot && <span className="muted"> (bot)</span>}: {m.text}
+          </div>
+        ))}
+      </div>
+      {send && (
+        <form
+          className="row"
+          style={{ flexWrap: 'nowrap' }}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const t = text.trim();
+            if (!t || busy) return;
+            setBusy(true);
+            if (await send(t)) setText('');
+            setBusy(false);
+          }}
+        >
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={300}
+            placeholder={disabled ?? 'Napíš správu…'}
+            disabled={!!disabled}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+          <button type="submit" disabled={!!disabled || busy || !text.trim()}>
+            Poslať
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
