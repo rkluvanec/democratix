@@ -39,7 +39,7 @@ const STEP_NAME: Record<string, string> = {
   voting: 'Parlament hlasuje',
 };
 const STEP_HINT: Record<string, string> = {
-  committees: 'Rozmiestnite poslancov na sľuby a opozičné aktivity, potom kliknite Hotovo.',
+  committees: 'Rozmiestni poslancov na sľuby a opozičné aktivity, potom klikni Hotovo.',
   briefing: 'Opozícia odhaľuje svoje aktivity a vyhodnocuje ich.',
   caucus: 'Premiér určuje poradie hlasovania o pripravených sľuboch.',
   voting: 'Hlasuje sa o sľuboch. Počas hlasovania sa nediskutuje!',
@@ -72,6 +72,18 @@ const byId = (g: PlayerView, id: string) => g.players.find((p) => p.id === id)!;
 const voters = (g: PlayerView, id: string) => g.board.filter((c) => c === id).length;
 const toggle = (arr: number[], i: number) => (arr.includes(i) ? arr.filter((x) => x !== i) : [...arr, i]);
 const plural = (n: number, one: string, few: string, many: string) => (n === 1 ? one : n >= 2 && n <= 4 ? few : many);
+
+const NB = '\u00a0';
+/**
+ * Slovak typography for wrapped text: a one-letter word (v, k, s, z, a, i, o, u) never ends a line,
+ * and a number stays on the line of the word next to it ("11 kariet", "ťaháš 1", "6 b.").
+ */
+export function tie(text: string): string {
+  return text
+    .replace(/(^|[\s(])([aikosuvzAIKOSUVZ])\s+/g, `$1$2${NB}`)
+    .replace(/(\d)\s+(?=\S)/g, `$1${NB}`)
+    .replace(/(\S)\s+(?=\d+[.,:;!?)…]*(\s|$))/g, `$1${NB}`);
+}
 
 /** Players who are expected to act now, with a short label. */
 function actingPlayers(g: PlayerView): Map<string, string> {
@@ -214,18 +226,20 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
                 <div className="col" style={{ gap: 0, minWidth: 0 }}>
                   <h2>
                     {phoneTitle(g)}
-                    {g.phase === 'campaign' && g.campaign!.dir === -1 && (
-                      <span className="badge" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
-                        OPAČNE
-                      </span>
-                    )}
                     {spectator && (
                       <span className="badge" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
                         DIVÁK
                       </span>
                     )}
                   </h2>
-                  <span className="muted gx-status">{statusText(g)}</span>
+                  <span className="muted gx-status">
+                    {g.phase === 'campaign' && g.campaign!.dir === -1 && (
+                      <span className="badge" style={{ marginRight: 5, fontSize: 9, padding: '0 5px', verticalAlign: 1 }}>
+                        OPAČNE
+                      </span>
+                    )}
+                    {tie(statusText(g))}
+                  </span>
                 </div>
                 <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
                   <Timer />
@@ -249,7 +263,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
                     {PHASE_NAME[g.phase]}
                     {g.phase === 'government' && g.gov ? ` · ${STEP_NAME[g.gov.step]}` : ''}
                   </h2>
-                  <span className="muted gx-status">{statusText(g)}</span>
+                  <span className="muted gx-status">{tie(statusText(g))}</span>
                 </div>
                 <div className="row" style={{ flexWrap: 'nowrap', gap: 12 }}>
                   {spectator && <span className="badge">DIVÁK</span>}
@@ -451,7 +465,7 @@ function YearTrack({ year }: { year: number }) {
 function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotLevel>; acting: Map<string, string> }) {
   const campaign = g.phase === 'campaign' || g.phase === 'setup';
   return (
-    <div className={`panel players${g.players.length >= 5 ? " many" : ""}`}>
+    <div className={`panel players${g.players.length >= 5 ? " many" : ""}${campaign ? " camp" : ""}`}>
       {g.players.map((p) => {
         const color = playerColor(g.players, p.id);
         const label = acting.get(p.id);
@@ -594,14 +608,14 @@ function GameLog({ g }: { g: PlayerView }) {
                 <PlayTitle g={g} lp={it.play} />
                 {visibleResult(it.play).map((r, k) => (
                   <span key={k} className="result">
-                    {r}
+                    {tie(r)}
                   </span>
                 ))}
               </div>
             </div>
           ) : (
             <div key={it.key} className={`log-line${i === 0 ? ' newest' : ''}`}>
-              {it.msg}
+              {tie(it.msg!)}
             </div>
           ),
         )}
@@ -1042,10 +1056,10 @@ function Spotlight({ g, lp, onClick, banner }: { g: PlayerView; lp: LastPlay; on
       <CardView id={lp.cardId} fill zoom={false} />
       <div className="spot-text">
         <PlayTitle g={g} lp={lp} />
-        {c && c.kind === 'activity' && <span className="muted" style={{ fontSize: '0.85em' }}>{c.text}</span>}
+        {c && c.kind === 'activity' && <span className="muted" style={{ fontSize: '0.85em' }}>{tie(c.text)}</span>}
         {visibleResult(lp).map((r, k) => (
           <span key={k} style={{ fontSize: '0.9em' }}>
-            • {r}
+            • {tie(r)}
           </span>
         ))}
       </div>
@@ -1090,8 +1104,9 @@ function ActionPrompt({
       <>
         <strong className="big">Odstráň svojich voličov</strong>
         <span>
-          Klikni na plániku na {myPending.count} {plural(myPending.count, 'svojho voliča', 'svojich voličov', 'svojich voličov')} ({chosen}/
-          {myPending.count}).
+          {tie(
+            `Klikni na plániku na ${myPending.count} ${plural(myPending.count, 'svojho voliča', 'svojich voličov', 'svojich voličov')} (${chosen}/${myPending.count}).`,
+          )}
         </span>
       </>
     );
@@ -1103,8 +1118,10 @@ function ActionPrompt({
         <strong className="big">{card.name}</strong>
         {inputCard && <span className="muted">Opakuješ: {inputCard.name}</span>}
         <span>
-          {e.op === 'removeVoter' ? 'Klikni na voliča, ktorého odstrániš.' : `Klikni na plániku na ${need} ${plural(need, 'políčko', 'políčka', 'políčok')}.`}
-          {need > 1 && ` (${chosen}/${need})`}
+          {tie(
+            (e.op === 'removeVoter' ? 'Klikni na voliča, ktorého odstrániš.' : `Klikni na plániku na ${need} ${plural(need, 'políčko', 'políčka', 'políčok')}.`) +
+              (need > 1 ? ` (${chosen}/${need})` : ''),
+          )}
         </span>
         <button className="small" onClick={onCancel} style={{ alignSelf: 'flex-start' }}>
           Zrušiť
@@ -1139,8 +1156,15 @@ function ActionPrompt({
 function DeckInfo({ me }: { me: PublicPlayer }) {
   return me.deckCount > 0 ? (
     <span className="muted" style={{ fontSize: 12 }}>
-      V balíčku {me.deckCount} {plural(me.deckCount, 'karta', 'karty', 'kariet')}
-      {me.restrict.noDraw ? '' : ' · na konci ťahu ťaháš 1'}
+      <span className="nowrap">
+        V balíčku {me.deckCount} {plural(me.deckCount, 'karta', 'karty', 'kariet')}
+      </span>
+      {!me.restrict.noDraw && (
+        <>
+          {' · '}
+          <span className="nowrap">na konci ťahu ťaháš 1</span>
+        </>
+      )}
     </span>
   ) : (
     <span style={{ fontSize: 12, color: '#ffb4b4' }}>Balíček je prázdny, už neťaháš.</span>

@@ -14,6 +14,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body { font-family: inherit; line-height: 1.4; }
+/* No lone short word on the last line of a wrapped text; headings balanced. */
+body { text-wrap: pretty; }
+h1, h2, h3, .big { text-wrap: balance; }
+.nowrap { white-space: nowrap; }
 button, a.button { font: inherit; cursor: pointer; border: 2px solid #fff; background: #000; color: #fff; border-radius: 999px; padding: 6px 16px; font-weight: 700; text-decoration: none; display: inline-block; }
 button:hover:not(:disabled), a.button:hover { background: #fff; color: #000; }
 button:disabled { opacity: .4; cursor: default; }
@@ -85,7 +89,7 @@ h3 { font-size: 16px; }
 .prow.acting { background: color-mix(in srgb, var(--pc) 22%, transparent); border-color: var(--pc); box-shadow: 0 0 14px color-mix(in srgb, var(--pc) 40%, transparent); }
 .prow-name { display: flex; align-items: center; gap: 5px; font-weight: 700; min-width: 0; }
 .prow-name > span:first-of-type { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; overflow-wrap: anywhere; }
-.players.many .prow-name > span:first-of-type { -webkit-line-clamp: 1; }
+.players.many.camp .prow-name > span:first-of-type { -webkit-line-clamp: 1; }
 .act-label { background: var(--pc); color: #000; font-size: 10px; font-weight: 900; border-radius: 999px; padding: 1px 7px; white-space: nowrap; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .55; } }
 .prow-stats { grid-row: span 3; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; }
@@ -225,7 +229,7 @@ h3 { font-size: 16px; }
 .pchip-top { display: flex; align-items: center; gap: 3px; font-size: 19px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
 .pchip-pts { display: inline-flex; align-items: center; gap: 2px; margin-left: 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .pchip-name { max-width: 100%; font-size: 11px; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pchip-bot { margin-left: 3px; padding: 0 4px; border-radius: 999px; background: #3fd0d4; color: #000; font-size: 9px; font-weight: 900; vertical-align: 1px; }
+.pchip-bot { position: absolute; top: 1px; right: 1px; padding: 0 3px; border-radius: 0 7px 0 6px; background: #3fd0d4; color: #000; font-size: 8px; line-height: 12px; font-weight: 900; }
 
 /* Drawers */
 .drawer-back { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.6); animation: fadeIn .15s ease-out; }
@@ -257,6 +261,19 @@ h3 { font-size: 16px; }
 .spot-banner { position: absolute; inset: 0; z-index: 6; display: flex; gap: 10px; padding: 6px; border-radius: 12px; border: 2px solid var(--pc); background: #070709; box-shadow: 0 0 18px color-mix(in srgb, var(--pc) 40%, transparent); cursor: pointer; animation: spotIn .2s ease-out; }
 .spot-banner > .card { height: 100%; aspect-ratio: 600 / 853; flex: 0 0 auto; }
 .spot-banner .spot-text { flex: 1 1 0; font-size: 12px; background: none; border: 0; padding: 2px 0; justify-content: center; }
+
+/* Small phones (iPhone SE, 320-380 px): tighter header and government controls. */
+@media (max-width: 380px) {
+  .gx.phone .gx-top { padding: 5px 6px 5px 8px; gap: 6px; }
+  .gx.phone .gx-top h2 { font-size: 13px; }
+  .gx.phone .gx-status { font-size: 11px; }
+  .gx.phone .timer { font-size: 17px; }
+  .gx.phone .icon-btn { padding: 5px 7px; }
+  .phone .gov-cards { gap: 3px; }
+  .phone .slot-ctl { gap: 2px; font-size: 10px; }
+  .phone .slot-ctl button { padding: 1px 6px; font-size: 13px; }
+  .phone .value-badge { width: 17px; height: 17px; font-size: 11px; }
+}
 
 /* Phone government: rows stack, owner on one line, value badge on the card corner. */
 .phone .strip { padding: 6px 10px; font-size: 13px; gap: 4px 8px; }
