@@ -7,6 +7,8 @@ export const YEARS = 4;
 export const COALITION_ROUNDS = 2;
 /** How long the revealed press briefing stays on screen before the caucus. */
 export const BRIEFING_REVEAL_MS = 10_000;
+/** How long the result of a parliament vote (who voted how, who got what) stays up before the game goes on. */
+export const VOTE_REVEAL_MS = 8_000;
 
 export interface Timers {
   setupChoice: number;
@@ -133,7 +135,8 @@ export interface StaffRequest {
   cardId: string;
 }
 
-export type GovStep = 'committees' | 'briefing' | 'caucus' | 'voting';
+/** result = the outcome of the vote on agenda[voteIdx] is shown; then the next vote or the next year. */
+export type GovStep = 'committees' | 'briefing' | 'caucus' | 'voting' | 'result';
 
 export interface GovState {
   year: number;
@@ -151,9 +154,24 @@ export interface GovState {
   voteIdx: number;
   votes: Record<string, boolean>;
   /** Result of the last resolved vote (votes are public once revealed). */
-  lastVote?: { cardId: string; owner: string; passed: boolean; yesSeats: number; votes: Record<string, boolean> } | null;
+  lastVote?: VoteOutcome | null;
   /** Outcome of this year's press briefing (shown while revealed and afterwards). */
   briefing?: BriefingResult | null;
+}
+
+export interface VoteOutcome {
+  cardId: string;
+  owner: string;
+  passed: boolean;
+  yesSeats: number;
+  /** Players missing here did not vote in time (counts as no). */
+  votes: Record<string, boolean>;
+  /** Seats needed to pass. (The fields below are missing in games saved before they existed.) */
+  need?: number;
+  /** Points each player got or lost; players without a change are left out. */
+  points?: Record<string, number>;
+  /** The owner's own poslanci on the promise (owner's points = value × this). */
+  ownStaff?: number;
 }
 
 export interface BriefingResult {

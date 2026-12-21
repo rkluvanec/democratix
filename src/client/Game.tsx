@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } from '@/engine/cards';
 import type { Action, PlayParams } from '@/engine/engine';
 import { ORIENTATIONS, comboName, spectrum, type Combo } from '@/engine/orientations';
-import type { LastPlay, LogEntry } from '@/engine/state';
+import type { LastPlay, LogEntry, VoteOutcome } from '@/engine/state';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
 import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
 import { BotBadge, Chat } from './Chat';
@@ -37,12 +37,14 @@ const STEP_NAME: Record<string, string> = {
   briefing: 'Tlačový brífing',
   caucus: 'Poslanecké grémium',
   voting: 'Parlament hlasuje',
+  result: 'Výsledok hlasovania',
 };
 const STEP_HINT: Record<string, string> = {
   committees: 'Rozmiestni poslancov na sľuby a opozičné aktivity, potom klikni Hotovo.',
   briefing: 'Opozícia odhaľuje svoje aktivity a vyhodnocuje ich.',
   caucus: 'Premiér určuje poradie hlasovania o pripravených sľuboch.',
   voting: 'Hlasuje sa o sľuboch. Počas hlasovania sa nediskutuje!',
+  result: 'Kto ako hlasoval a kto za to získava alebo stráca body.',
 };
 
 /** Seconds left on the current deadline (shared with dialogs). */
@@ -624,25 +626,118 @@ function GameLog({ g }: { g: PlayerView }) {
   );
 }
 
+interface VoteRow {
+  p: PublicPlayer;
+  /** null = did not vote in time (counts as no). */
+  yes: boolean | null;
+  pts: number;
+  why: string;
+}
+
+/** Who voted how on the last promise, and what it brought each player. */
+function voteRows(g: PlayerView, lv: VoteOutcome): VoteRow[] {
+  return g.players
+    .filter((p) => !p.eliminated)
+    .map((p) => {
+      const yes = lv.votes[p.id] ?? null;
+      const pts = lv.points?.[p.id] ?? 0;
+      let why = '';
+      if (p.id === lv.owner) {
+        const n = lv.ownStaff ?? 0;
+        const value = CARD_BY_ID[lv.cardId]?.value ?? 1;
+        why = !lv.passed ? 'sľub neprešiel' : n ? `hodnota ${value} × ${n} ${plural(n, 'poslanec', 'poslanci', 'poslancov')}` : 'na sľube bez vlastného poslanca';
+      } else if (yes === null) why = 'bez hlasu, ráta sa ako nie';
+      else if (yes && lv.passed) why = pts > 0 ? 'sľub je v súlade s cieľom' : pts < 0 ? 'sľub je proti cieľu' : 'sľub nie je v cieli';
+      return { p, yes, pts, why };
+    });
+}
+
+function Points({ pts }: { pts: number }) {
+  return <strong className={pts > 0 ? 'pts-up' : pts < 0 ? 'pts-down' : 'pts-zero'}>{pts > 0 ? `+${pts} b.` : pts < 0 ? `−${-pts} b.` : '0 b.'}</strong>;
+}
+
+/** Seats for and against, with a mark at the majority. */
+function VoteBar({ g, lv }: { g: PlayerView; lv: VoteOutcome }) {
+  const total = g.players.reduce((a, p) => a + (p.eliminated ? 0 : p.seats), 0) || 1;
+  const need = lv.need ?? Math.floor(total / 2) + 1;
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <div className="vote-bar" role="img" aria-label={`Za ${lv.yesSeats}, proti ${total - lv.yesSeats}, treba ${need}`}>
+        <span className="yes" style={{ width: `${(lv.yesSeats / total) * 100}%` }} />
+        <span className="need" style={{ left: `${(need / total) * 100}%` }} />
+      </div>
+      <span className="muted" style={{ fontSize: 13 }}>
+        {tie(`Za ${lv.yesSeats} · proti ${total - lv.yesSeats} · treba ${need}`)}
+      </span>
+    </div>
+  );
+}
+
+/** Result of the vote that has just ended: shown to everybody for a few seconds before the game goes on. */
+function VoteResultDialog({ g }: { g: PlayerView }) {
+  const gov = g.gov!;
+  const lv = gov.lastVote;
+  if (!lv) return null;
+  return (
+    <Modal title={`Výsledok hlasovania ${gov.voteIdx + 1}/${gov.agenda.length}`} minimizable aside={<Timer small />} key={`result-${gov.year}-${lv.cardId}`}>
+      <div className="vr-head">
+        <CardView id={lv.cardId} zoom={false} />
+        <div className="col" style={{ gap: 6, minWidth: 0 }}>
+          <strong className={`vr-verdict ${lv.passed ? 'pts-up' : 'pts-down'}`}>{lv.passed ? 'SCHVÁLENÝ' : 'NESCHVÁLENÝ'}</strong>
+          <h3 style={{ margin: 0 }}>{CARD_BY_ID[lv.cardId]?.name}</h3>
+          <VoteBar g={g} lv={lv} />
+        </div>
+      </div>
+      <div className="vr-rows">
+        {voteRows(g, lv).map(({ p, yes, pts, why }) => (
+          <div key={p.id} className="vr-row" style={{ '--pc': playerColor(g.players, p.id) } as React.CSSProperties}>
+            {yes === null ? (
+              <span className="vr-card none">?</span>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className={`vr-card ${yes ? 'yes' : 'no'}`} src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} width={283} height={400} alt={yes ? 'Áno' : 'Nie'} />
+            )}
+            <div className="vr-who">
+              <PlayerChip p={p} players={g.players} me={g.me} />
+              <span className="muted">
+                {p.id === lv.owner && <span className="badge">MAJITEĽ</span>} {tie(`${p.seats} ${plural(p.seats, 'poslanec', 'poslanci', 'poslancov')}`)}
+              </span>
+            </div>
+            <div className="vr-pts">
+              <Points pts={pts} />
+              {why && <span className="muted">{tie(why)}</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
 function LastVote({ g }: { g: PlayerView }) {
   const lv = g.gov?.lastVote;
-  if (!lv) return null;
-  const yes = Object.entries(lv.votes).filter(([, v]) => v).map(([id]) => byId(g, id).name);
-  const no = Object.entries(lv.votes).filter(([, v]) => !v).map(([id]) => byId(g, id).name);
+  // While the result dialog is up, the panel would only repeat it.
+  if (!lv || g.gov!.step === 'result') return null;
   return (
     <div className="panel plays">
       <h3>Posledné hlasovanie</h3>
-      <div className="play newest">
-        <CardView id={lv.cardId} />
-        <div className="col" style={{ gap: 2 }}>
+      <div className="scroll">
+        <div className="play newest">
+          <CardView id={lv.cardId} />
           <span>
-            <strong>{CARD_BY_ID[lv.cardId]?.name}</strong> ({byId(g, lv.owner).name}):{' '}
-            <strong style={{ color: lv.passed ? '#5fd37a' : '#ff6b6b' }}>{lv.passed ? 'SCHVÁLENÝ' : 'NESCHVÁLENÝ'}</strong>
-          </span>
-          <span className="result">
-            {lv.yesSeats} poslancov za · Za: {yes.join(', ') || '—'} · Proti: {no.join(', ') || '—'}
+            <strong>{CARD_BY_ID[lv.cardId]?.name}</strong>
+            <br />
+            <strong className={lv.passed ? 'pts-up' : 'pts-down'}>{lv.passed ? 'SCHVÁLENÝ' : 'NESCHVÁLENÝ'}</strong>{' '}
+            <span className="muted">{tie(`(${lv.yesSeats} za)`)}</span>
           </span>
         </div>
+        {voteRows(g, lv).map(({ p, yes, pts }) => (
+          <div key={p.id} className="lv-row">
+            <PlayerChip p={p} players={g.players} me={g.me} />
+            <span className={`lv-vote ${yes ? 'yes' : 'no'}`}>{yes === null ? '–' : yes ? 'ÁNO' : 'NIE'}</span>
+            <Points pts={pts} />
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -1678,6 +1773,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
       {gov.step === 'briefing' && <CriticizeDialog g={g} me={me} act={act} />}
       {gov.step === 'caucus' && me?.premier && <CaucusDialog g={g} act={act} />}
       {gov.step === 'voting' && <VoteDialog g={g} me={me} act={act} />}
+      {gov.step === 'result' && <VoteResultDialog g={g} />}
     </>
   );
 }

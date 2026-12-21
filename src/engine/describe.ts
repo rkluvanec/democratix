@@ -27,6 +27,7 @@ const STEP: Record<string, string> = {
   briefing: 'Tlačový brífing',
   caucus: 'Poslanecké grémium',
   voting: 'Hlasovanie parlamentu',
+  result: 'Výsledok hlasovania',
 };
 
 /** Board cell name: column A–E (ľavica → pravica), row 1–5 (konzervatívny → progresívny). */
