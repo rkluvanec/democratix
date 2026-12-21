@@ -70,6 +70,24 @@ export type CampaignPending =
   /** Target must remove `count` of their own voters. */
   | { type: 'removeOwn'; player: string; count: number };
 
+/** The last card played or discarded in the campaign, shown to everybody. */
+export interface LastPlay {
+  /** Grows with every play (UI uses it to notice a new one). */
+  id: number;
+  player: string;
+  /** Null when the card was discarded face down. */
+  cardId: string | null;
+  kind: 'play' | 'discard' | 'timeout';
+  /** Targeted player, if any. */
+  target?: string;
+  /** Activity card that was repeated (Opakovanie…). */
+  repeated?: string;
+  /** Board cells changed by the play and its follow-ups. */
+  cells: number[];
+  /** What happened (log lines after the play itself). */
+  result: string[];
+}
+
 export interface CampaignState {
   current: number; // index into players
   dir: 1 | -1;
@@ -78,6 +96,8 @@ export interface CampaignState {
   nextOverride: string | null;
   /** Whether the current player already drew at the end of the turn. */
   drawn: boolean;
+  /** Last few plays, oldest first (so clients can replay what they missed). */
+  plays?: LastPlay[];
 }
 
 export interface CoalitionProposal {
@@ -117,6 +137,8 @@ export interface GovState {
   promises: Record<string, PromiseState>;
   opp: Record<string, { card: OppCard; count: number } | undefined>;
   requests: StaffRequest[];
+  /** Requests the owner refused this year: the same player may not ask for the same promise again. */
+  rejected?: { from: string; cardId: string }[];
   ready: string[];
   /** Briefing: revealed cards and players that may still remove a poslanec. */
   revealed: Record<string, { card: OppCard; count: number }> | null;
@@ -124,6 +146,8 @@ export interface GovState {
   agenda: string[];
   voteIdx: number;
   votes: Record<string, boolean>;
+  /** Result of the last resolved vote (votes are public once revealed). */
+  lastVote?: { cardId: string; owner: string; passed: boolean; yesSeats: number; votes: Record<string, boolean> } | null;
 }
 
 export type Phase = 'setup' | 'campaign' | 'coalition' | 'government' | 'ended';

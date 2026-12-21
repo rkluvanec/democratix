@@ -17,6 +17,7 @@ export function Chat({
   players,
   send,
   disabled,
+  fill,
 }: {
   chat: ChatMessage[];
   players: { id: string }[];
@@ -24,6 +25,8 @@ export function Chat({
   send: ((text: string) => Promise<boolean>) | null;
   /** Reason why writing is not allowed right now. */
   disabled?: string;
+  /** Take the parent's remaining height (game screen) instead of a fixed one. */
+  fill?: boolean;
 }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,9 +36,9 @@ export function Chat({
     box.current?.scrollTo({ top: box.current.scrollHeight });
   }, [last]);
   return (
-    <div className="panel col">
+    <div className={`panel col${fill ? ' fill-panel' : ''}`}>
       <h3>Chat</h3>
-      <div ref={box} className="col" style={{ gap: 4, maxHeight: 260, overflow: 'auto', fontSize: 13 }}>
+      <div ref={box} className="col" style={{ gap: 4, overflow: 'auto', fontSize: 13, ...(fill ? { flex: '1 1 0', minHeight: 0 } : { maxHeight: 260 }) }}>
         {chat.length === 0 && <span className="muted">Zatiaľ ticho. Dohodnite sa na koalícii, hlasoch alebo pomoci.</span>}
         {chat.map((m) => (
           <div key={m.id} style={{ overflowWrap: 'anywhere' }}>

@@ -4,7 +4,7 @@
 
 import { CARD_BY_ID, type CardDef } from './cards';
 import { botAction } from './bot';
-import { apply, canPlay, GameError, idle, repeatTargets, targetsFor, type Action, type PlayParams } from './engine';
+import { apply, canPlay, GameError, idle, repeatTargets, wasRejected, targetsFor, type Action, type PlayParams } from './engine';
 import { ORIENTATIONS, spectrum, type Dir } from './orientations';
 import { TOTAL_VOTERS, YEARS, type GameState, type PlayerState, type PromiseState } from './state';
 
@@ -489,6 +489,7 @@ export class StrategyBot {
         if (this.style.help) {
           for (const pr of Object.values(g.promises)) {
             if (pr.owner === me || pr.done) continue;
+            if (wasRejected(g, me, pr.cardId)) continue;
             if (goalDelta(p, pr.cardId) <= 0) continue;
             const v = val(pr.cardId);
             if (staffTotal(pr) + g.requests.filter((r) => r.cardId === pr.cardId).length >= v) continue;

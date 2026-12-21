@@ -1,7 +1,8 @@
 'use client';
 
+import { createContext, useContext, useEffect, useState } from 'react';
 import { CARD_BY_ID } from '@/engine/cards';
-import { comboKey, comboName, type Combo, type Dir } from '@/engine/orientations';
+import { comboKey, comboName, ORIENTATIONS, type Combo, type Dir } from '@/engine/orientations';
 import type { PublicPlayer } from '@/engine/view';
 
 export const DIR_COLOR: Record<Dir, string> = {
@@ -22,20 +23,41 @@ export function playerColor(players: { id: string }[], id: string | null | undef
 }
 
 export const goalImage = (c: Combo) => `/goals/${comboKey(c)}.webp`;
+export const cardImage = (id: string | null | undefined) => (id && CARD_BY_ID[id]?.image) || '/ui/back.webp';
 
-export function ComboBadge({ combo }: { combo: Combo }) {
+/** Opens an image (card, goal) enlarged. */
+export const ZoomContext = createContext<(src: string | null) => void>(() => {});
+export const useZoom = () => useContext(ZoomContext);
+
+export function ComboBadge({ combo, p }: { combo: Combo; p?: PublicPlayer }) {
+  const title = p
+    ? [ORIENTATIONS[p.econ].name, ORIENTATIONS[p.social].name, p.extra && ORIENTATIONS[p.extra].name].filter(Boolean).join(' · ')
+    : undefined;
   return (
-    <span className="badge" style={{ background: '#000', color: '#fff', border: '1px solid #555', display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-      <span style={{ width: 10, height: 10, borderRadius: 2, background: DIR_COLOR[combo.social] }} />
-      <span style={{ width: 10, height: 10, borderRadius: 2, background: DIR_COLOR[combo.econ] }} />
-      {comboName(combo).toUpperCase()}
+    <span
+      className="badge"
+      title={title}
+      style={{ background: '#000', color: '#fff', border: '1px solid #555', display: 'inline-flex', gap: 5, alignItems: 'center' }}
+    >
+      <span style={{ width: 10, height: 10, borderRadius: 2, flex: '0 0 auto', background: DIR_COLOR[combo.social] }} />
+      <span style={{ width: 10, height: 10, borderRadius: 2, flex: '0 0 auto', background: DIR_COLOR[combo.econ] }} />
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{comboName(combo).toUpperCase()}</span>
     </span>
   );
 }
 
-export function Figure({ color, size = 18, title }: { color: string; size?: number; title?: string }) {
+/** Voter / poslanec figure. `size` in px, or a CSS length such as '30%'. */
+export function Figure({ color, size = 18, title }: { color: string; size?: number | string; title?: string }) {
+  const css = typeof size === 'string';
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden={!title} role={title ? 'img' : undefined}>
+    <svg
+      width={css ? undefined : size}
+      height={css ? undefined : size}
+      style={css ? { width: size, height: 'auto', aspectRatio: '1', flex: '0 0 auto' } : { flex: '0 0 auto' }}
+      viewBox="0 0 24 24"
+      aria-hidden={!title}
+      role={title ? 'img' : undefined}
+    >
       {title && <title>{title}</title>}
       <path
         fill={color}
@@ -47,47 +69,51 @@ export function Figure({ color, size = 18, title }: { color: string; size?: numb
   );
 }
 
-/** Card artwork. `width` in px. */
+/**
+ * Card artwork. Give `width` (px) for a fixed size, or `fill` to take the parent's height
+ * (the parent decides the size; the card keeps its proportions).
+ */
 export function CardView({
   id,
-  width = 150,
+  src,
+  width,
+  fill,
   selected,
   dim,
   onClick,
+  zoom = true,
+  className,
   children,
 }: {
-  id: string;
+  id?: string | null;
+  /** Explicit image (overrides the card's own). */
+  src?: string;
   width?: number;
+  fill?: boolean;
   selected?: boolean;
   dim?: boolean;
   onClick?: () => void;
+  /** Without onClick: click opens the card enlarged. */
+  zoom?: boolean;
+  className?: string;
   children?: React.ReactNode;
 }) {
-  const c = CARD_BY_ID[id];
-  const src = c?.image ?? '/ui/back.webp';
+  const setZoom = useZoom();
+  const c = id ? CARD_BY_ID[id] : undefined;
+  const img = src ?? cardImage(id);
+  const click = onClick ?? (zoom && (c || src) ? () => setZoom(img) : undefined);
   return (
     <div
-      onClick={onClick}
-      className={onClick ? 'selectable' : undefined}
+      onClick={click}
+      className={['card', fill ? 'card-fill' : '', onClick ? 'selectable' : click ? 'zoomable' : '', selected ? 'selected' : '', className ?? '']
+        .filter(Boolean)
+        .join(' ')}
       title={c ? `${c.name} – ${c.text}` : undefined}
-      style={{
-        width,
-        position: 'relative',
-        borderRadius: width * 0.06,
-        outline: selected ? '3px solid #fff' : 'none',
-        outlineOffset: 3,
-        opacity: dim ? 0.45 : 1,
-        transform: selected ? 'translateY(-8px)' : undefined,
-        flex: '0 0 auto',
-      }}
+      style={{ width: fill ? undefined : width, opacity: dim ? 0.45 : 1 }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="card-img" src={src} alt={c?.name ?? 'karta'} draggable={false} />
-      {children && (
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, flexWrap: 'wrap', padding: '30% 8%' }}>
-          {children}
-        </div>
-      )}
+      <img className="card-img" src={img} alt={c?.name ?? 'karta'} draggable={false} />
+      {children && <div className="card-overlay">{children}</div>}
     </div>
   );
 }
@@ -99,10 +125,71 @@ export function Img({ src, width, alt, style }: { src: string; width: number; al
 
 export function PlayerChip({ p, players, me }: { p: PublicPlayer; players: PublicPlayer[]; me: string | null }) {
   return (
-    <span className="row" style={{ gap: 4, fontWeight: p.id === me ? 900 : 700, opacity: p.eliminated ? 0.5 : 1, display: 'inline-flex' }}>
+    <span className="row" style={{ gap: 4, fontWeight: p.id === me ? 900 : 700, opacity: p.eliminated ? 0.5 : 1, display: 'inline-flex', flexWrap: 'nowrap' }}>
       <Figure color={playerColor(players, p.id)} />
       {p.name}
       {p.id === me && <span className="muted" style={{ fontWeight: 400 }}>(ty)</span>}
     </span>
+  );
+}
+
+/**
+ * Dialog over the game. `onClose` makes it dismissable (backdrop / ✕);
+ * `minimizable` lets the player hide it to look at the table and reopen it.
+ */
+export function Modal({
+  title,
+  children,
+  footer,
+  onClose,
+  minimizable,
+  aside,
+  wide,
+}: {
+  title: React.ReactNode;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  onClose?: () => void;
+  minimizable?: boolean;
+  /** Shown in the header on the right (e.g. the countdown). */
+  aside?: React.ReactNode;
+  wide?: boolean;
+}) {
+  const [min, setMin] = useState(false);
+  useEffect(() => {
+    if (!onClose) return;
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+  if (min)
+    return (
+      <button className="modal-pill primary" onClick={() => setMin(false)}>
+        ▲ {title}
+      </button>
+    );
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+            {aside}
+            {minimizable && (
+              <button className="small" onClick={() => setMin(true)} title="Skryť okno a pozrieť sa na stôl">
+                Skryť
+              </button>
+            )}
+            {onClose && (
+              <button className="small" onClick={onClose} aria-label="Zavrieť">
+                ✕
+              </button>
+            )}
+          </span>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
   );
 }

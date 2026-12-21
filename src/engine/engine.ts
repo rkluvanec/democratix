@@ -23,6 +23,8 @@ import {
   TOTAL_VOTERS,
   YEARS,
   type GameState,
+  type GovState,
+  type LastPlay,
   type OppCard,
   type PlayerState,
   type PromiseState,
@@ -465,6 +467,11 @@ function checkCampaignEnd(s: GameState, now: number): boolean {
   return false;
 }
 
+function recordPlay(s: GameState, play: LastPlay) {
+  const cs = s.campaign!;
+  cs.plays = [...(cs.plays ?? []), play].slice(-8);
+}
+
 function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
   const cs = s.campaign!;
   const pend = cs.pending;
@@ -502,6 +509,11 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
         if (cells.length !== pend.count || cells.some((c) => s.board[c] !== p.id)) fail(`Vyber ${pend.count} svojich voličov`);
         for (const c of cells) removeVoterAt(s, c);
         log(s, now, `${p.name} odstraňuje ${cells.length} voličov`);
+        const lp = cs.plays?.at(-1);
+        if (lp) {
+          lp.cells.push(...cells);
+          lp.result.push(`${p.name} odstraňuje ${cells.length} voličov`);
+        }
         cs.pending = null;
         return finishTurn(s, now);
       }
@@ -515,12 +527,29 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
     const c = card(a.cardId);
     p.hand.splice(i, 1);
     log(s, now, `${p.name} hrá ${c.kind === 'promise' ? 'sľub' : 'aktivitu'} ${c.name}`);
+    const mark = s.log[s.log.length - 1]!;
+    const before = s.board.slice();
     const effective = applyEffects(s, p, c, a, now);
     if (c.kind === 'promise') p.promises.push(c.id);
     else {
       p.discard.push(c.id);
       p.lastActivity = effective;
     }
+    const repeated = effective !== c.id ? effective : undefined;
+    const changed = s.board.flatMap((o, k) => (o !== before[k] ? [k] : []));
+    const gained = changed.filter((k) => s.board[k] === p.id && before[k] === null).length;
+    const result = s.log.slice(s.log.lastIndexOf(mark) + 1).map((l) => l.msg);
+    if (gained) result.unshift(`${p.name} získava ${gained} ${gained === 1 ? 'voliča' : 'voličov'}`);
+    recordPlay(s, {
+      id: ++s.seq,
+      player: p.id,
+      cardId: c.id,
+      kind: 'play',
+      target: (repeated ? a.sub?.target : a.target) ?? undefined,
+      repeated,
+      cells: changed,
+      result,
+    });
     if (checkCampaignEnd(s, now)) return;
     if (cs.pending) {
       s.deadline = now + s.timers.campaignTurn;
@@ -535,6 +564,7 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
     p.hand.splice(i, 1);
     p.discard.push(a.cardId);
     log(s, now, `${p.name} odhadzuje kartu`);
+    recordPlay(s, { id: ++s.seq, player: p.id, cardId: null, kind: 'discard', cells: [], result: [] });
     return finishTurn(s, now);
   }
   fail('Neplatná akcia v kampani');
@@ -564,6 +594,7 @@ function campaignTimeout(s: GameState, now: number) {
   p.hand.splice(p.hand.indexOf(id), 1);
   p.discard.push(id);
   log(s, now, `${p.name} nestihol ťah, karta odhodená`);
+  recordPlay(s, { id: ++s.seq, player: p.id, cardId: null, kind: 'timeout', cells: [], result: [] });
   finishTurn(s, now);
 }
 
@@ -711,12 +742,17 @@ function placed(s: GameState, pid: string): number {
 }
 export const idle = (s: GameState, pid: string) => player(s, pid).seats - placed(s, pid);
 
+/** The owner already refused this player's help on this promise this year. */
+export const wasRejected = (g: Pick<GovState, 'rejected'>, pid: string, cardId: string) =>
+  (g.rejected ?? []).some((r) => r.from === pid && r.cardId === cardId);
+
 function startYear(s: GameState, now: number) {
   const g = s.gov!;
   g.year++;
   g.step = 'committees';
   g.opp = {};
   g.requests = [];
+  g.rejected = [];
   g.ready = [];
   g.revealed = null;
   g.pendingRemovals = [];
@@ -731,6 +767,7 @@ function startYear(s: GameState, now: number) {
 function canAddStaff(s: GameState, pid: string, pr: PromiseState) {
   const g = s.gov!;
   if (pr.done) fail('Sľub je už splnený');
+  if (pr.owner !== pid && wasRejected(g, pid, pr.cardId)) fail('Majiteľ tvoju pomoc s týmto sľubom tento rok odmietol');
   if (idle(s, pid) <= 0) fail('Nemáš voľného poslanca');
   const pending = g.requests.filter((r) => r.cardId === pr.cardId);
   if ((pr.staff[pid] ?? 0) + pending.filter((r) => r.from === pid).length >= (pr.yearStart[pid] ?? 0) + 1)
@@ -766,6 +803,9 @@ function committeesAction(s: GameState, p: PlayerState, a: Action, now: number) 
         canAddStaff(s, req.from, pr);
         pr.staff[req.from] = (pr.staff[req.from] ?? 0) + 1;
         log(s, now, `${player(s, req.from).name} pomáha so sľubom ${card(pr.cardId).name}`);
+      } else {
+        (g.rejected ??= []).push({ from: req.from, cardId: req.cardId });
+        log(s, now, `${p.name} odmieta pomoc hráča ${player(s, req.from).name} so sľubom ${card(pr.cardId).name}`);
       }
       break;
     }
@@ -891,6 +931,7 @@ function resolveVote(s: GameState, now: number) {
   const yesSeats = active(s).reduce((acc, p) => acc + (g.votes[p.id] ? p.seats : 0), 0);
   const passed = yesSeats >= majority(s);
   log(s, now, `${c.name}: ${passed ? 'SCHVÁLENÝ' : 'neschválený'} (${yesSeats} za)`);
+  g.lastVote = { cardId, owner: pr.owner, passed, yesSeats, votes: { ...g.votes } };
   if (passed) {
     pr.done = true;
     award(s, pr.owner, v * (pr.staff[pr.owner] ?? 0), now, `splnený sľub ${c.name}`);

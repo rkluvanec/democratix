@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } from '@/engine/cards';
 import type { Action, PlayParams } from '@/engine/engine';
 import { ORIENTATIONS, spectrum } from '@/engine/orientations';
+import type { LastPlay } from '@/engine/state';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
 import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
 import { BotBadge, Chat } from './Chat';
-import { CardView, ComboBadge, Figure, Img, PlayerChip, goalImage, playerColor } from './ui';
+import { CardView, ComboBadge, Figure, Modal, PlayerChip, ZoomContext, goalImage, playerColor } from './ui';
 
 type Act = (a: Action) => Promise<void>;
 
@@ -18,12 +19,13 @@ interface Props {
   chat: ChatMessage[];
   bots: Record<string, BotLevel>;
   sendChat: ((text: string) => Promise<boolean>) | null;
+  spectator?: boolean;
 }
 
 const PHASE_NAME: Record<string, string> = {
   setup: 'Príprava pred hrou',
   campaign: 'Predvolebná kampaň',
-  coalition: 'Voľby a skladanie koalície',
+  coalition: 'Voľby a koalícia',
   government: 'Vládne obdobie',
   ended: 'Koniec hry',
 };
@@ -34,11 +36,14 @@ const STEP_NAME: Record<string, string> = {
   voting: 'Parlament hlasuje',
 };
 const STEP_HINT: Record<string, string> = {
-  committees: 'Rozmiestnite poslancov na sľuby a opozičné aktivity.',
-  briefing: 'Opoziční hráči odhalia svoje aktivity a vyhodnotia ich výsledok.',
+  committees: 'Rozmiestnite poslancov na sľuby a opozičné aktivity, potom kliknite Hotovo.',
+  briefing: 'Opozícia odhaľuje svoje aktivity a vyhodnocuje ich.',
   caucus: 'Premiér určuje poradie hlasovania o pripravených sľuboch.',
-  voting: 'Premiér vedie hlasovanie. Hráči už nesmú diskutovať!',
+  voting: 'Hlasuje sa o sľuboch. Počas hlasovania sa nediskutuje!',
 };
+
+/** Seconds left on the current deadline (shared with dialogs). */
+const SecsContext = createContext<number | null>(null);
 
 function useCountdown(deadline: number | null, offset: number) {
   const [now, setNow] = useState(() => Date.now());
@@ -50,77 +55,179 @@ function useCountdown(deadline: number | null, offset: number) {
   return Math.max(0, Math.ceil((deadline - (now + offset)) / 1000));
 }
 
+function Timer({ small }: { small?: boolean }) {
+  const secs = useContext(SecsContext);
+  if (secs === null) return null;
+  return (
+    <span className={`timer${secs <= 10 ? ' low' : ''}`} style={small ? { fontSize: 18, minWidth: 0 } : undefined}>
+      {secs}s
+    </span>
+  );
+}
+
 const byId = (g: PlayerView, id: string) => g.players.find((p) => p.id === id)!;
 const voters = (g: PlayerView, id: string) => g.board.filter((c) => c === id).length;
+const toggle = (arr: number[], i: number) => (arr.includes(i) ? arr.filter((x) => x !== i) : [...arr, i]);
+const plural = (n: number, one: string, few: string, many: string) => (n === 1 ? one : n >= 2 && n <= 4 ? few : many);
 
-export function Game({ g, act, clockOffset, chat, bots, sendChat }: Props) {
+/** Players who are expected to act now, with a short label. */
+function actingPlayers(g: PlayerView): Map<string, string> {
+  const m = new Map<string, string>();
+  const live = g.players.filter((p) => !p.eliminated);
+  if (g.phase === 'setup') for (const p of g.players) if (p.extraOptions.length && !p.extra) m.set(p.id, 'VYBERÁ');
+  if (g.phase === 'campaign') {
+    const cs = g.campaign!;
+    if (cs.pending) m.set(cs.pending.player, 'VYBERÁ');
+    else m.set(g.players[cs.current]!.id, 'NA ŤAHU');
+  }
+  if (g.phase === 'coalition') {
+    const cs = g.coalition!;
+    if (!cs.proposal) m.set(cs.order[cs.idx]!, 'NAVRHUJE');
+    else for (const id of cs.proposal.members) if (!(id in cs.proposal.votes)) m.set(id, 'HLASUJE');
+  }
+  if (g.phase === 'government') {
+    const gov = g.gov!;
+    for (const p of live) {
+      if (gov.step === 'committees' && !gov.ready.includes(p.id)) m.set(p.id, 'ROZMIESTŇUJE');
+      if (gov.step === 'briefing' && gov.pendingRemovals.includes(p.id)) m.set(p.id, 'KRITIZUJE');
+      if (gov.step === 'caucus' && p.premier) m.set(p.id, 'URČUJE PORADIE');
+      if (gov.step === 'voting' && !gov.voted.includes(p.id)) m.set(p.id, 'HLASUJE');
+    }
+  }
+  return m;
+}
+
+function statusText(g: PlayerView): string {
+  const name = (id: string) => (id === g.me ? 'ty' : byId(g, id).name);
+  if (g.phase === 'setup') return 'Hráči si vyberajú tretiu orientáciu.';
+  if (g.phase === 'campaign') {
+    const cs = g.campaign!;
+    const pend = cs.pending;
+    if (pend) {
+      const who = byId(g, pend.player).name;
+      if (pend.type === 'removeOwn') return `${who} vyberá ${pend.count} ${plural(pend.count, 'voliča', 'voličov', 'voličov')} na odstránenie…`;
+      if (pend.type === 'autoVoter') return `${who} umiestňuje voliča…`;
+      return `${who} prezerá svoj balíček…`;
+    }
+    const cur = g.players[cs.current]!;
+    return cur.id === g.me ? 'Si na ťahu.' : `Na ťahu: ${cur.name}`;
+  }
+  if (g.phase === 'coalition') {
+    const cs = g.coalition!;
+    if (cs.proposal) return `${byId(g, cs.proposal.by).name} navrhuje koalíciu – hlasujú partneri.`;
+    return `Koalíciu navrhuje: ${name(cs.order[cs.idx]!)} (kolo ${Math.min(cs.round, 2)}/2)`;
+  }
+  if (g.phase === 'government') return STEP_HINT[g.gov!.step]!;
+  return '';
+}
+
+// ---------------------------------------------------------------------------
+// Screen
+// ---------------------------------------------------------------------------
+
+export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator }: Props) {
   const me = g.players.find((p) => p.id === g.me) ?? null;
   const secs = useCountdown(g.deadline, clockOffset);
+  const [zoom, setZoom] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
+  const acting = actingPlayers(g);
+  const queue = usePlayQueue(g.campaign?.plays, g.me);
+
   return (
-    <div className="game">
-      <div className="col" style={{ gap: 12, minWidth: 0 }}>
-        <div className="panel row" style={{ justifyContent: 'space-between' }}>
-          <div className="col" style={{ gap: 2 }}>
-            <h2 style={{ margin: 0, fontSize: 24 }}>
-              {PHASE_NAME[g.phase]}
-              {g.phase === 'government' && g.gov ? ` · ${STEP_NAME[g.gov.step]}` : ''}
-            </h2>
-            {g.phase === 'government' && g.gov && <span className="muted">{STEP_HINT[g.gov.step]}</span>}
-          </div>
-          <div className="row" style={{ gap: 14 }}>
-            {g.phase === 'government' && g.gov && <YearTrack year={g.gov.year} />}
-            {secs !== null && (
-              <span style={{ fontSize: 28, fontWeight: 900, fontVariantNumeric: 'tabular-nums', color: secs <= 10 ? '#ff5a5f' : '#fff' }}>
-                {secs}s
-              </span>
+    <SecsContext.Provider value={secs}>
+      <ZoomContext.Provider value={setZoom}>
+        <div className="gx">
+          <header className="panel gx-top">
+            <div className="col" style={{ gap: 0, minWidth: 0 }}>
+              <h2>
+                {PHASE_NAME[g.phase]}
+                {g.phase === 'government' && g.gov ? ` · ${STEP_NAME[g.gov.step]}` : ''}
+              </h2>
+              <span className="muted gx-status">{statusText(g)}</span>
+            </div>
+            <div className="row" style={{ flexWrap: 'nowrap', gap: 12 }}>
+              {spectator && <span className="badge">DIVÁK</span>}
+              {g.phase === 'campaign' && g.campaign!.dir === -1 && <span className="badge">OPAČNÉ PORADIE</span>}
+              {g.phase === 'campaign' && (
+                <span style={{ whiteSpace: 'nowrap' }}>
+                  Voliči na plániku <strong style={{ fontSize: 20 }}>{g.board.filter(Boolean).length}</strong>/15
+                </span>
+              )}
+              {g.phase === 'government' && g.gov && <YearTrack year={g.gov.year} />}
+              {g.phase === 'campaign' && (
+                <button className="small" onClick={() => setHelp(true)}>
+                  Pomôcky
+                </button>
+              )}
+              <Timer />
+            </div>
+          </header>
+
+          <aside className="gx-side">
+            <Players g={g} bots={bots} acting={acting} />
+            {me && (
+              <div className="panel goal">
+                <h3>Tvoja strana</h3>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={goalImage(me.combo)} alt="Cieľová karta" onClick={() => setZoom(goalImage(me.combo))} />
+              </div>
             )}
-          </div>
+          </aside>
+
+          <section className="gx-main">
+            {g.phase === 'setup' && <Setup g={g} me={me} act={act} />}
+            {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} spot={queue.current} skipSpot={queue.skip} />}
+            {g.phase === 'coalition' && <Coalition g={g} me={me} act={act} />}
+            {g.phase === 'government' && <Government g={g} me={me} act={act} acting={acting} />}
+            {g.phase === 'ended' && <Ended g={g} />}
+          </section>
+
+          <aside className="gx-side">
+            {g.phase === 'campaign' && <RecentPlays g={g} />}
+            {g.phase === 'government' && <LastVote g={g} />}
+            <Chat
+              fill
+              chat={chat}
+              players={g.players}
+              send={sendChat}
+              disabled={g.phase === 'government' && g.gov?.step === 'voting' ? 'Počas hlasovania sa nediskutuje' : undefined}
+            />
+            <Log g={g} />
+          </aside>
         </div>
-        {g.phase === 'setup' && <Setup me={me} act={act} />}
-        {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} />}
-        {g.phase === 'coalition' && <Coalition g={g} me={me} act={act} />}
-        {g.phase === 'government' && <Government g={g} me={me} act={act} />}
-        {g.phase === 'ended' && <Ended g={g} />}
-      </div>
-      <div className="col" style={{ gap: 12 }}>
-        <Players g={g} bots={bots} />
-        <Chat
-          chat={chat}
-          players={g.players}
-          send={sendChat}
-          disabled={g.phase === 'government' && g.gov?.step === 'voting' ? 'Počas hlasovania sa nediskutuje' : undefined}
-        />
-        {me && (
-          <div className="panel col">
-            <h3>Tvoja strana</h3>
-            <Img src={goalImage(me.combo)} width={290} alt="Cieľová karta" style={{ width: '100%', height: 'auto' }} />
-          </div>
+
+        {zoom && (
+          <Modal title="" onClose={() => setZoom(null)} wide>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={zoom} alt="" style={{ maxWidth: '100%', maxHeight: '75dvh', objectFit: 'contain', alignSelf: 'center', borderRadius: 12 }} />
+          </Modal>
         )}
-        {g.phase === 'campaign' && (
-          <div className="panel">
-            <Img src="/ui/pomocky.webp" width={290} alt="Pomôcky" style={{ width: '100%', height: 'auto' }} />
-          </div>
+        {help && (
+          <Modal title="Pomôcky" onClose={() => setHelp(false)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/ui/pomocky.webp" alt="Pomôcky" style={{ maxWidth: '100%', maxHeight: '75dvh', objectFit: 'contain', alignSelf: 'center' }} />
+          </Modal>
         )}
-        <Log g={g} />
-      </div>
-    </div>
+      </ZoomContext.Provider>
+    </SecsContext.Provider>
   );
 }
 
 function YearTrack({ year }: { year: number }) {
   return (
-    <div className="row" style={{ gap: 4 }}>
+    <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }} title={`Rok ${year} zo 4`}>
       {[1, 2, 3, 4].map((y) => (
         <span
           key={y}
           style={{
-            width: 30,
-            height: 30,
-            borderRadius: 15,
+            width: 26,
+            height: 26,
+            borderRadius: 13,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
             fontWeight: 900,
+            fontSize: 13,
             background: y === year ? '#fff' : 'transparent',
             color: y === year ? '#000' : '#fff',
             border: '2px solid #fff',
@@ -135,80 +242,221 @@ function YearTrack({ year }: { year: number }) {
 }
 
 // ---------------------------------------------------------------------------
+// Side columns
+// ---------------------------------------------------------------------------
 
-function Players({ g, bots }: { g: PlayerView; bots: Record<string, BotLevel> }) {
+function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotLevel>; acting: Map<string, string> }) {
+  const campaign = g.phase === 'campaign' || g.phase === 'setup';
   return (
-    <div className="panel col">
-      <h3>Hráči</h3>
-      {g.players.map((p) => (
-        <div key={p.id} className="col" style={{ gap: 3, borderBottom: '1px solid var(--line)', paddingBottom: 8 }}>
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <PlayerChip p={p} players={g.players} me={g.me} />
-            <span className="row" style={{ gap: 4 }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/ui/zeton_1.webp" width={20} height={20} alt="" />
-              <strong>{p.points}</strong>
-            </span>
-          </div>
-          <div className="row" style={{ gap: 4 }}>
-            {bots[p.id] && <BotBadge level={BOT_LEVEL_NAME[bots[p.id]!]} />}
-            <ComboBadge combo={p.combo} />
-            {p.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>PREMIÉR</span>}
-            {p.role && <span className="badge">{p.role === 'coalition' ? 'KOALÍCIA' : 'OPOZÍCIA'}</span>}
-            {p.eliminated && <span className="badge" style={{ background: '#444', color: '#fff' }}>MIMO HRY</span>}
-          </div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            {[ORIENTATIONS[p.econ].name, ORIENTATIONS[p.social].name, p.extra && ORIENTATIONS[p.extra].name].filter(Boolean).join(' · ')}
-          </div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            {g.phase === 'campaign'
-              ? `voliči ${voters(g, p.id)} · ruka ${p.handCount} · balíček ${p.deckCount} · sľuby ${p.promises.length}`
-              : `poslanci ${p.seats}`}
-          </div>
-          {g.phase === 'campaign' && (p.restrict.noPromise || p.restrict.onlyPromise || p.restrict.noDraw) && (
-            <div style={{ fontSize: 12, color: '#ffb4b4' }}>
-              {p.restrict.noPromise && 'Nemôže zahrať sľub. '}
-              {p.restrict.onlyPromise && 'Môže zahrať iba sľub. '}
-              {p.restrict.noDraw && 'Nebude ťahať kartu.'}
+    <div className="panel players">
+      {g.players.map((p) => {
+        const color = playerColor(g.players, p.id);
+        const label = acting.get(p.id);
+        const count = campaign ? voters(g, p.id) : p.seats;
+        return (
+          <div key={p.id} className={`prow${label ? ' acting' : ''}`} style={{ '--pc': color } as React.CSSProperties}>
+            <div className="prow-name">
+              <Figure color={color} size={20} />
+              <span style={{ fontWeight: p.id === g.me ? 900 : 700, opacity: p.eliminated ? 0.5 : 1 }}>{p.name}</span>
+              {p.id === g.me && <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>(ty)</span>}
             </div>
-          )}
-        </div>
-      ))}
+            <div className="prow-stats">
+              <span className="stat-big" title={campaign ? 'Voliči na plániku' : 'Poslanci'}>
+                <Figure color={color} size={26} />
+                {count}
+              </span>
+              <span className="stat-label">{campaign ? 'voliči' : 'poslanci'}</span>
+              <span className="stat-small" title="Politické body">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/ui/zeton_1.webp" width={16} height={16} alt="" />
+                {p.points} b.
+              </span>
+            </div>
+            <div className="row" style={{ gap: 3 }}>
+              {label && <span className="act-label">{label}</span>}
+              {bots[p.id] && <BotBadge level={BOT_LEVEL_NAME[bots[p.id]!]} />}
+              <ComboBadge combo={p.combo} p={p} />
+              {p.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>PREMIÉR</span>}
+              {p.role && <span className="badge">{p.role === 'coalition' ? 'KOALÍCIA' : 'OPOZÍCIA'}</span>}
+              {p.eliminated && <span className="badge" style={{ background: '#444', color: '#fff' }}>MIMO HRY</span>}
+            </div>
+            {g.phase === 'campaign' && (
+              <div className="prow-info">
+                ruka {p.handCount} · balíček {p.deckCount}
+                {(p.restrict.noPromise || p.restrict.onlyPromise || p.restrict.noDraw) && (
+                  <span style={{ color: '#ffb4b4' }}>
+                    {' · '}
+                    {[p.restrict.noPromise && 'nesmie hrať sľub', p.restrict.onlyPromise && 'smie hrať iba sľub', p.restrict.noDraw && 'neťahá kartu']
+                      .filter(Boolean)
+                      .join(', ')}
+                  </span>
+                )}
+              </div>
+            )}
+            {g.phase === 'campaign' && p.promises.length > 0 && (
+              <div className="mini-cards">
+                {p.promises.map((id) => (
+                  <CardView key={id} id={id} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 function Log({ g }: { g: PlayerView }) {
   return (
-    <div className="panel col" style={{ maxHeight: 360, overflow: 'auto', fontSize: 12 }}>
+    <div className="panel fill-panel" style={{ fontSize: 12, flexGrow: 0.7 }}>
       <h3>Priebeh hry</h3>
-      {g.log
-        .slice()
-        .reverse()
-        .map((l, i) => (
-          <div key={i} className="muted" style={{ color: i === 0 ? '#fff' : undefined }}>
-            {l.msg}
-          </div>
-        ))}
+      <div className="scroll col" style={{ gap: 2, flex: '1 1 0' }}>
+        {g.log
+          .slice()
+          .reverse()
+          .map((l, i) => (
+            <div key={i} className="muted" style={{ color: i === 0 ? '#fff' : undefined }}>
+              {l.msg}
+            </div>
+          ))}
+      </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-
-function Setup({ me, act }: { me: PublicPlayer | null; act: Act }) {
-  if (!me || me.extraOptions.length === 0) return <div className="panel">Čakáme na ostatných hráčov…</div>;
+function PlayTitle({ g, lp }: { g: PlayerView; lp: LastPlay }) {
+  const p = byId(g, lp.player);
+  const c = lp.cardId ? CARD_BY_ID[lp.cardId] : null;
+  const who = <strong style={{ color: playerColor(g.players, p.id) }}>{p.id === g.me ? 'Ty' : p.name}</strong>;
+  if (lp.kind === 'timeout') return <span>{who} nestihol ťah – karta odhodená</span>;
+  if (lp.kind === 'discard' || !c) return <span>{who} odhadzuje kartu (nemal čo zahrať)</span>;
   return (
-    <div className="panel col">
-      <p>Hráte v troch. Vyber si tretiu orientáciu – dostaneš aj jej balíček kariet:</p>
-      <div className="row" style={{ alignItems: 'flex-start' }}>
-        {me.extraOptions.map((o) => (
-          <div key={o} className="col selectable" onClick={() => act({ type: 'chooseExtra', orientation: o })}>
-            <Img src={`/cards/${o}/0.webp`} width={180} alt={ORIENTATIONS[o].name} />
-            <button>{ORIENTATIONS[o].name}</button>
+    <span>
+      {who} {p.id === g.me ? 'hráš' : 'hrá'} {c.kind === 'promise' ? 'sľub' : 'aktivitu'} <strong>{c.name}</strong>
+      {lp.repeated && CARD_BY_ID[lp.repeated] && (
+        <>
+          {' '}
+          → opakuje <strong>{CARD_BY_ID[lp.repeated]!.name}</strong>
+        </>
+      )}
+      {lp.target && (
+        <>
+          {' '}
+          → cieľ: <strong style={{ color: playerColor(g.players, lp.target) }}>{byId(g, lp.target).name}</strong>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** Result lines without the ones the title already says. */
+const visibleResult = (lp: LastPlay) => lp.result.filter((r) => !r.includes(' opakuje aktivitu '));
+
+function RecentPlays({ g }: { g: PlayerView }) {
+  const plays = (g.campaign?.plays ?? []).slice().reverse().slice(0, 6);
+  return (
+    <div className="panel plays">
+      <h3>Posledné ťahy</h3>
+      <div className="scroll">
+        {!plays.length && <span className="muted" style={{ fontSize: 12 }}>Zatiaľ nikto nehral.</span>}
+        {plays.map((lp, i) => (
+          <div key={lp.id} className={`play${i === 0 ? ' newest' : ''}`} style={{ opacity: i === 0 ? 1 : 0.75 }}>
+            <CardView id={lp.cardId} />
+            <div className="col" style={{ gap: 2 }}>
+              <PlayTitle g={g} lp={lp} />
+              {visibleResult(lp).map((r, k) => (
+                <span key={k} className="result">
+                  {r}
+                </span>
+              ))}
+            </div>
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function LastVote({ g }: { g: PlayerView }) {
+  const lv = g.gov?.lastVote;
+  if (!lv) return null;
+  const yes = Object.entries(lv.votes).filter(([, v]) => v).map(([id]) => byId(g, id).name);
+  const no = Object.entries(lv.votes).filter(([, v]) => !v).map(([id]) => byId(g, id).name);
+  return (
+    <div className="panel plays">
+      <h3>Posledné hlasovanie</h3>
+      <div className="play newest">
+        <CardView id={lv.cardId} />
+        <div className="col" style={{ gap: 2 }}>
+          <span>
+            <strong>{CARD_BY_ID[lv.cardId]?.name}</strong> ({byId(g, lv.owner).name}):{' '}
+            <strong style={{ color: lv.passed ? '#5fd37a' : '#ff6b6b' }}>{lv.passed ? 'SCHVÁLENÝ' : 'NESCHVÁLENÝ'}</strong>
+          </span>
+          <span className="result">
+            {lv.yesSeats} poslancov za · Za: {yes.join(', ') || '—'} · Proti: {no.join(', ') || '—'}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Plays by other players that this client has not shown yet, one after another. */
+function usePlayQueue(plays: LastPlay[] | undefined, me: string | null) {
+  const seen = useRef<number | null>(null);
+  const [queue, setQueue] = useState<LastPlay[]>([]);
+  useEffect(() => {
+    const list = plays ?? [];
+    const maxId = list.at(-1)?.id ?? 0;
+    if (seen.current === null) {
+      seen.current = maxId;
+      return;
+    }
+    const fresh = list.filter((p) => p.id > seen.current! && p.player !== me);
+    seen.current = Math.max(seen.current, maxId);
+    if (fresh.length) setQueue((q) => [...q, ...fresh]);
+  }, [plays, me]);
+  const current = queue[0] ?? null;
+  const backlog = useRef(0);
+  backlog.current = queue.length;
+  useEffect(() => {
+    if (!current) return;
+    const activity = current.cardId && CARD_BY_ID[current.cardId]?.kind === 'activity';
+    const ms = backlog.current > 1 ? 1600 : activity ? 3200 : 2300;
+    const t = setTimeout(() => setQueue((q) => q.slice(1)), ms);
+    return () => clearTimeout(t);
+  }, [current]);
+  return { current, skip: () => setQueue((q) => q.slice(1)) };
+}
+
+// ---------------------------------------------------------------------------
+// Setup
+// ---------------------------------------------------------------------------
+
+function Setup({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+  const choosing = me && me.extraOptions.length > 0 && !me.extra;
+  return (
+    <div className="panel center-panel">
+      <h3>Príprava</h3>
+      <span className="muted">Hráte v troch, každý si vyberá tretiu orientáciu a dostane aj jej balíček kariet.</span>
+      {g.players.map((p) => (
+        <span key={p.id}>
+          <PlayerChip p={p} players={g.players} me={g.me} /> {p.extra ? `· ${ORIENTATIONS[p.extra].name}` : '· vyberá…'}
+        </span>
+      ))}
+      {choosing && (
+        <Modal title="Vyber si tretiu orientáciu" minimizable aside={<Timer small />}>
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            {me.extraOptions.map((o) => (
+              <div key={o} className="col" style={{ alignItems: 'center' }}>
+                <CardView src={`/cards/${o}/0.webp`} width={170} onClick={() => act({ type: 'chooseExtra', orientation: o })} />
+                <button onClick={() => act({ type: 'chooseExtra', orientation: o })}>{ORIENTATIONS[o].name}</button>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -223,54 +471,52 @@ const GRID_CELL = 354 / 2500;
 
 function Board({
   g,
-  size = 520,
-  highlight,
+  pickable,
   selected,
   onCell,
   mySpectrum,
+  flash,
 }: {
   g: PlayerView;
-  size?: number;
-  highlight?: Set<number>;
+  pickable?: Set<number>;
   selected?: number[];
   onCell?: (i: number) => void;
   mySpectrum?: Set<number>;
+  flash?: { cells: number[]; color: string } | null;
 }) {
   return (
-    <div style={{ position: 'relative', width: '100%', maxWidth: size, aspectRatio: '1', margin: '0 auto' }}>
-      <Img src="/board/front.webp" width={size} alt="Hrací plánik" style={{ width: '100%', height: 'auto', borderRadius: 0 }} />
+    <div className="board">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/board/front.webp" alt="Hrací plánik" draggable={false} />
       {g.board.map((owner, i) => {
         const r = Math.floor(i / 5);
         const c = i % 5;
-        const hl = highlight?.has(i);
-        const sel = selected?.includes(i);
+        const pick = !!onCell && !!pickable?.has(i);
+        const cls = [
+          'cell',
+          pick ? 'pick' : '',
+          selected?.includes(i) ? 'sel' : '',
+          !pick && mySpectrum && !mySpectrum.has(i) ? 'dim' : '',
+          flash?.cells.includes(i) ? 'flash' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
         return (
           <div
             key={i}
-            onClick={hl && onCell ? () => onCell(i) : undefined}
-            style={{
-              position: 'absolute',
-              left: `${(GRID_START + c * GRID_STEP) * 100}%`,
-              top: `${(GRID_START + r * GRID_STEP) * 100}%`,
-              width: `${GRID_CELL * 100}%`,
-              height: `${GRID_CELL * 100}%`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: hl && onCell ? 'pointer' : 'default',
-              boxShadow: sel
-                ? 'inset 0 0 0 4px #fff, 0 0 14px #fff'
-                : hl
-                  ? 'inset 0 0 0 3px #fff'
-                  : mySpectrum && !mySpectrum.has(i)
-                    ? 'inset 0 0 0 999px rgba(0,0,0,.55)'
-                    : 'none',
-              borderRadius: 2,
-            }}
+            className={cls}
+            onClick={pick ? () => onCell!(i) : undefined}
+            style={
+              {
+                left: `${(GRID_START + c * GRID_STEP) * 100}%`,
+                top: `${(GRID_START + r * GRID_STEP) * 100}%`,
+                width: `${GRID_CELL * 100}%`,
+                height: `${GRID_CELL * 100}%`,
+                '--fc': flash?.color,
+              } as React.CSSProperties
+            }
           >
-            {owner && (
-              <Figure color={playerColor(g.players, owner)} size={Math.round(size * GRID_CELL * 0.72)} title={byId(g, owner).name} />
-            )}
+            {owner && <Figure color={playerColor(g.players, owner)} size="72%" title={byId(g, owner).name} />}
           </div>
         );
       })}
@@ -302,12 +548,44 @@ function cellNeed(g: PlayerView, me: PublicPlayer, e: Effect): number {
 function targetOptions(g: PlayerView, me: PublicPlayer, op: EffectOp): PublicPlayer[] {
   const rule = TARGET_RULE[op];
   if (op === 'repeatLast')
-    return g.players.filter((p) => p.lastActivity && !CARD_BY_ID[p.lastActivity]!.effects.some((e) => e.op === 'repeatLast'));
+    return g.players.filter(
+      (p) =>
+        p.lastActivity &&
+        !CARD_BY_ID[p.lastActivity]!.effects.some((e) => e.op === 'repeatLast') &&
+        CARD_BY_ID[p.lastActivity]!.effects.some((e) => effectUseful(g, me, e)),
+    );
   if (!rule) return [];
   const mine = voters(g, me.id);
-  return g.players.filter(
-    (p) => !p.eliminated && (rule === 'any' || p.id !== me.id) && (rule !== 'richer' || voters(g, p.id) > mine),
-  );
+  return g.players.filter((p) => !p.eliminated && (rule === 'any' || p.id !== me.id) && (rule !== 'richer' || voters(g, p.id) > mine));
+}
+/** Client-side mirror of the engine rule (the server has the final word). */
+function effectUseful(g: PlayerView, me: PublicPlayer, e: Effect): boolean {
+  switch (e.op) {
+    case 'gainVoters':
+    case 'convince':
+    case 'removeVoter':
+      return cellNeed(g, me, e) > 0;
+    case 'takeFromDiscard':
+      return (me.discard ?? []).length > 0;
+    case 'draw':
+    case 'peekReorder':
+    case 'tutor':
+      return me.deckCount > 0;
+    case 'discardFromHand':
+      return g.players.some((x) => !x.eliminated && x.handCount > 0);
+    case 'forceRemove':
+    case 'repeatLast':
+      return targetOptions(g, me, e.op).length > 0;
+    default:
+      return true;
+  }
+}
+function playable(g: PlayerView, me: PublicPlayer, id: string): boolean {
+  const c = CARD_BY_ID[id];
+  if (!c) return false;
+  if (c.kind === 'promise') return !me.restrict.noPromise;
+  if (me.restrict.onlyPromise) return false;
+  return c.effects.some((e) => effectUseful(g, me, e));
 }
 
 /** Inputs a card needs: one effect per card in this game. */
@@ -321,217 +599,288 @@ function inputKind(c: CardDef): 'cells' | 'target' | 'pick' | 'repeat' | 'none' 
   return 'none';
 }
 
-function Campaign({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+function Campaign({
+  g,
+  me,
+  act,
+  spot,
+  skipSpot,
+}: {
+  g: PlayerView;
+  me: PublicPlayer | null;
+  act: Act;
+  spot: LastPlay | null;
+  skipSpot: () => void;
+}) {
   const cs = g.campaign!;
   const current = g.players[cs.current]!;
-  const myTurn = me?.id === current.id && !cs.pending;
   const pend = cs.pending;
   const myPending = pend && me && pend.player === me.id ? pend : null;
+  const myTurn = !!me && me.id === current.id && !pend;
 
   const [cardId, setCardId] = useState<string | null>(null);
   const [prm, setPrm] = useState<PlayParams>({});
+  const [busy, setBusy] = useState(false);
+  const turnKey = `${cs.current}:${cs.plays?.at(-1)?.id ?? 0}:${pend?.type ?? ''}`;
   useEffect(() => {
     setCardId(null);
     setPrm({});
-  }, [cs.current, g.log.length]);
+  }, [turnKey]);
+  const run = async (a: Action) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await act(a);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancel = () => {
+    setCardId(null);
+    setPrm({});
+  };
 
   const mySpec = useMemo(() => (me ? new Set(spectrum(me.combo)) : undefined), [me]);
   const card = cardId ? CARD_BY_ID[cardId]! : null;
   const kind = card ? inputKind(card) : 'none';
-  // Card whose inputs we collect (the repeated card for repeatLast).
-  const repeatTarget = kind === 'repeat' && prm.target ? byId(g, prm.target) : null;
-  const inputCard = kind === 'repeat' ? (repeatTarget?.lastActivity ? CARD_BY_ID[repeatTarget.lastActivity]! : null) : card;
+  const anyPlayable = me ? (me.hand ?? []).some((id) => playable(g, me, id)) : false;
+  const canPlayCard = !!card && !!me && playable(g, me, card.id);
+  // Card whose inputs we collect (the repeated card for "repeat").
+  const repeatFrom = kind === 'repeat' && prm.target ? byId(g, prm.target) : null;
+  const inputCard = kind === 'repeat' ? (repeatFrom?.lastActivity ? CARD_BY_ID[repeatFrom.lastActivity]! : null) : card;
   const inputs: PlayParams = kind === 'repeat' ? (prm.sub ?? {}) : prm;
-  const setInputs = (f: (p: PlayParams) => PlayParams) =>
-    setPrm((cur) => (kind === 'repeat' ? { ...cur, sub: f(cur.sub ?? {}) } : f(cur)));
-  const inputKindNow = inputCard ? inputKind(inputCard) : 'none';
+  const withInputs = (x: PlayParams): PlayParams => (kind === 'repeat' ? { ...prm, sub: { ...(prm.sub ?? {}), ...x } } : { ...prm, ...x });
   const effect = inputCard?.effects[0];
+  const need = me && effect && inputCard && inputKind(inputCard) === 'cells' ? cellNeed(g, me, effect) : 0;
+  const cellsMode = myTurn && canPlayCard && need > 0;
+  const play = (x: PlayParams = {}) => card && run({ type: 'play', cardId: card.id, ...withInputs(x) });
 
-  // Board highlighting
-  let highlight: Set<number> | undefined;
+  // Board interaction
+  let pickable: Set<number> | undefined;
   let onCell: ((i: number) => void) | undefined;
+  let selected: number[] | undefined;
   if (myPending?.type === 'autoVoter' && me) {
-    highlight = new Set(spectrum(me.combo).filter((c) => g.board[c] === null));
-    onCell = (i) => void act({ type: 'autoVoter', cell: i });
+    pickable = new Set(spectrum(me.combo).filter((c) => g.board[c] === null));
+    onCell = (i) => void run({ type: 'autoVoter', cell: i });
   } else if (myPending?.type === 'removeOwn' && me) {
-    highlight = new Set(g.board.flatMap((o, i) => (o === me.id ? [i] : [])));
-    onCell = (i) => setPrm((cur) => ({ ...cur, cells: toggle(cur.cells ?? [], i) }));
-  } else if (myTurn && me && effect && inputKindNow === 'cells') {
-    highlight = new Set(cellPool(g, me, effect));
-    const need = cellNeed(g, me, effect);
-    onCell = (i) =>
-      setInputs((cur) => {
-        const cells = toggle(cur.cells ?? [], i);
-        return { ...cur, cells: cells.length > need ? cells.slice(1) : cells };
-      });
+    pickable = new Set(g.board.flatMap((o, i) => (o === me.id ? [i] : [])));
+    selected = prm.cells;
+    onCell = (i) => {
+      const next = toggle(prm.cells ?? [], i);
+      if (next.length >= myPending.count) void run({ type: 'removeOwn', cells: next.slice(-myPending.count) });
+      else setPrm({ cells: next });
+    };
+  } else if (cellsMode && me && effect) {
+    pickable = new Set(cellPool(g, me, effect));
+    selected = inputs.cells;
+    onCell = (i) => {
+      if (busy) return;
+      const next = toggle(inputs.cells ?? [], i);
+      if (next.length >= need) void play({ cells: next.slice(-need) });
+      else setPrm(withInputs({ cells: next }));
+    };
   }
-  const selectedCells = myPending?.type === 'removeOwn' ? prm.cells : inputs.cells;
 
-  const ready = (() => {
-    if (!card || !me) return false;
-    if (kind === 'repeat' && !prm.target) return false;
-    if (!inputCard || !effect) return true;
-    if (inputKindNow === 'cells') return (inputs.cells?.length ?? 0) === cellNeed(g, me, effect);
-    if (inputKindNow === 'target') return !!inputs.target;
-    if (inputKindNow === 'pick') return !!inputs.pick;
-    return true;
-  })();
-
-  const promisesOnTable = g.players.filter((p) => p.promises.length > 0);
+  const spotColor = spot ? playerColor(g.players, spot.player) : '';
 
   return (
     <>
-      <div className="panel row" style={{ justifyContent: 'space-between' }}>
-        <span className="row">
-          Na ťahu: <PlayerChip p={current} players={g.players} me={g.me} />
-          {cs.dir === -1 && <span className="badge">OPAČNÉ PORADIE</span>}
-        </span>
-        <span>
-          Voliči na plániku: <strong>{g.board.filter(Boolean).length} / 15</strong>
-        </span>
+      <div className="board-wrap">
+        <Board
+          g={g}
+          pickable={pickable}
+          selected={selected}
+          onCell={onCell}
+          mySpectrum={mySpec}
+          flash={spot ? { cells: spot.cells, color: spotColor } : null}
+        />
+        {spot && <Spotlight g={g} lp={spot} onClick={skipSpot} />}
       </div>
 
-      {pend && !myPending && (
-        <div className="panel muted">
-          {pend.type === 'removeOwn'
-            ? `${byId(g, pend.player).name} vyberá, ktorých ${pend.count} voličov odstráni…`
-            : pend.type === 'autoVoter'
-              ? `${byId(g, pend.player).name} umiestňuje voliča…`
-              : `${byId(g, pend.player).name} prezerá svoj balíček…`}
-        </div>
-      )}
-
-      {myPending && <PendingPanel g={g} me={me!} pend={myPending} prm={prm} act={act} />}
-
-      <div className="panel">
-        <Board g={g} highlight={highlight} selected={selectedCells} onCell={onCell} mySpectrum={mySpec} />
-        <div className="row muted" style={{ justifyContent: 'center', fontSize: 12, marginTop: 6 }}>
-          Tvoje spektrum je zvýraznené.
-          {g.players.map((p) => (
-            <span key={p.id} className="row" style={{ gap: 2 }}>
-              <Figure color={playerColor(g.players, p.id)} size={14} /> {p.name}: {voters(g, p.id)}
-            </span>
+      <div className="hand-row">
+        <div className="hand">
+          {(me?.hand ?? []).map((id) => (
+            <CardView
+              key={id}
+              id={id}
+              fill
+              selected={id === cardId}
+              dim={myTurn && anyPlayable && !playable(g, me!, id)}
+              onClick={myTurn && !busy ? () => (setCardId(id), setPrm({})) : undefined}
+            />
           ))}
+          {!me && <span className="muted">Sleduješ hru ako divák.</span>}
+        </div>
+        <div className="panel action-box">
+          <ActionPrompt
+            g={g}
+            me={me}
+            myTurn={myTurn}
+            myPending={myPending}
+            card={cellsMode ? card : null}
+            inputCard={kind === 'repeat' ? inputCard : null}
+            need={need}
+            chosen={(myPending?.type === 'removeOwn' ? prm.cells : inputs.cells)?.length ?? 0}
+            anyPlayable={anyPlayable}
+            onCancel={cancel}
+          />
         </div>
       </div>
 
-      {me && (
-        <div className="panel col">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3>Tvoja ruka</h3>
-            {myTurn && <span className="badge">SI NA ŤAHU</span>}
-          </div>
-          <div className="row" style={{ alignItems: 'flex-end', gap: 12, minHeight: 230 }}>
-            {(me.hand ?? []).map((id) => (
-              <CardView
-                key={id}
-                id={id}
-                width={150}
-                selected={id === cardId}
-                onClick={myTurn ? () => (setCardId(id), setPrm({})) : undefined}
-              />
+      {myTurn && card && me && !cellsMode && (
+        <CardDialog
+          key={card.id}
+          g={g}
+          me={me}
+          card={card}
+          prm={prm}
+          setPrm={setPrm}
+          run={run}
+          busy={busy}
+          canPlay={canPlayCard}
+          canDiscard={!anyPlayable}
+          onCancel={cancel}
+        />
+      )}
+      {myPending && myPending.type === 'reorder' && <ReorderDialog cards={myPending.cards} run={run} />}
+      {myPending && myPending.type === 'tutor' && me && (
+        <Modal title="Vyber si kartu z balíčka" minimizable aside={<Timer small />}>
+          <span className="muted">Kliknutím si kartu vezmeš do ruky.</span>
+          <div className="pick-list">
+            {(me.deck ?? []).map((id) => (
+              <CardView key={id} id={id} width={110} onClick={() => void run({ type: 'pickFromDeck', cardId: id })} />
             ))}
           </div>
-          {myTurn && card && (
-            <div className="panel col" style={{ background: '#000' }}>
-              <strong>{card.name}</strong>
-              <span className="muted">{card.text}</span>
-              {kind === 'repeat' && (
-                <TargetPicker
-                  label="Koho aktivitu zopakuješ?"
-                  options={targetOptions(g, me, 'repeatLast')}
-                  value={prm.target}
-                  extra={(p) => (p.lastActivity ? CARD_BY_ID[p.lastActivity]!.name : '')}
-                  onPick={(t) => setPrm({ target: t, sub: {} })}
-                  g={g}
-                />
-              )}
-              {kind === 'repeat' && inputCard && (
-                <span>
-                  Opakuješ: <strong>{inputCard.name}</strong> – {inputCard.text}
-                </span>
-              )}
-              {effect && inputKindNow === 'cells' && (
-                <span>
-                  Vyber na plániku {cellNeed(g, me, effect)} {effect.op === 'removeVoter' ? 'voliča na odstránenie' : 'políčka'} ({inputs.cells?.length ?? 0} vybraných).
-                </span>
-              )}
-              {effect && inputKindNow === 'target' && (
-                <TargetPicker
-                  label="Vyber hráča:"
-                  options={targetOptions(g, me, effect.op)}
-                  value={inputs.target}
-                  onPick={(t) => setInputs((cur) => ({ ...cur, target: t }))}
-                  g={g}
-                />
-              )}
-              {effect && inputKindNow === 'pick' && (
-                <div className="col">
-                  <span>Vyber kartu z odhadzovacieho balíčka:</span>
-                  <div className="row">
-                    {(me.discard ?? []).map((id) => (
-                      <CardView key={id} id={id} width={100} selected={inputs.pick === id} onClick={() => setInputs((cur) => ({ ...cur, pick: id }))} />
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div className="row">
-                <button className="primary" disabled={!ready} onClick={() => act({ type: 'play', cardId: card.id, ...prm })}>
-                  Zahrať kartu
-                </button>
-                <button onClick={() => act({ type: 'discard', cardId: card.id })}>Odhodiť</button>
-                <button onClick={() => (setCardId(null), setPrm({}))}>Zrušiť</button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {promisesOnTable.length > 0 && (
-        <div className="panel col">
-          <h3>Vyložené sľuby</h3>
-          {promisesOnTable.map((p) => (
-            <div key={p.id} className="row" style={{ alignItems: 'center' }}>
-              <span style={{ width: 120 }}>
-                <PlayerChip p={p} players={g.players} me={g.me} />
-              </span>
-              {p.promises.map((id) => (
-                <CardView key={id} id={id} width={80} />
-              ))}
-            </div>
-          ))}
-        </div>
+        </Modal>
       )}
     </>
   );
 }
 
-const toggle = (arr: number[], i: number) => (arr.includes(i) ? arr.filter((x) => x !== i) : [...arr, i]);
+function Spotlight({ g, lp, onClick }: { g: PlayerView; lp: LastPlay; onClick: () => void }) {
+  const c = lp.cardId ? CARD_BY_ID[lp.cardId] : null;
+  return (
+    <div className="spotlight">
+      <div className="spot-inner" onClick={onClick} title="Kliknutím zavrieš">
+        <CardView id={lp.cardId} fill zoom={false} />
+        <div className="spot-text">
+          <PlayTitle g={g} lp={lp} />
+          {c && c.kind === 'activity' && <span className="muted" style={{ fontSize: '0.85em' }}>{c.text}</span>}
+          {visibleResult(lp).map((r, k) => (
+            <span key={k} style={{ fontSize: '0.9em' }}>
+              • {r}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
-function TargetPicker({
-  label,
+function ActionPrompt({
+  g,
+  me,
+  myTurn,
+  myPending,
+  card,
+  inputCard,
+  need,
+  chosen,
+  anyPlayable,
+  onCancel,
+}: {
+  g: PlayerView;
+  me: PublicPlayer | null;
+  myTurn: boolean;
+  myPending: NonNullable<PlayerView['campaign']>['pending'];
+  card: CardDef | null;
+  inputCard: CardDef | null;
+  need: number;
+  chosen: number;
+  anyPlayable: boolean;
+  onCancel: () => void;
+}) {
+  const cs = g.campaign!;
+  if (myPending?.type === 'autoVoter')
+    return (
+      <>
+        <strong className="big">Získaj voliča</strong>
+        <span>Všetky sľuby sú zahraté. Klikni na voľné políčko vo svojom spektre.</span>
+      </>
+    );
+  if (myPending?.type === 'removeOwn')
+    return (
+      <>
+        <strong className="big">Odstráň svojich voličov</strong>
+        <span>
+          Klikni na plániku na {myPending.count} {plural(myPending.count, 'svojho voliča', 'svojich voličov', 'svojich voličov')} ({chosen}/
+          {myPending.count}).
+        </span>
+      </>
+    );
+  if (myPending) return <span>Vyber v okne…</span>;
+  if (card) {
+    const e = (inputCard ?? card).effects[0]!;
+    return (
+      <>
+        <strong className="big">{card.name}</strong>
+        {inputCard && <span className="muted">Opakuješ: {inputCard.name}</span>}
+        <span>
+          {e.op === 'removeVoter' ? 'Klikni na voliča, ktorého odstrániš.' : `Klikni na plániku na ${need} ${plural(need, 'políčko', 'políčka', 'políčok')}.`}
+          {need > 1 && ` (${chosen}/${need})`}
+        </span>
+        <button className="small" onClick={onCancel} style={{ alignSelf: 'flex-start' }}>
+          Zrušiť
+        </button>
+      </>
+    );
+  }
+  if (myTurn && me)
+    return (
+      <>
+        <strong className="big">Si na ťahu</strong>
+        <span>{anyPlayable ? 'Klikni na kartu, ktorú chceš zahrať.' : 'Nemáš kartu, ktorú môžeš zahrať. Klikni na kartu a odhoď ju.'}</span>
+        {me.restrict.noPromise && <span style={{ color: '#ffb4b4' }}>Tento ťah nesmieš hrať sľub.</span>}
+        {me.restrict.onlyPromise && <span style={{ color: '#ffb4b4' }}>Tento ťah smieš hrať iba sľub.</span>}
+        {me.restrict.noDraw && <span style={{ color: '#ffb4b4' }}>Po ťahu si nepotiahneš kartu.</span>}
+      </>
+    );
+  const cur = g.players[cs.current]!;
+  return (
+    <span className="muted">
+      Na ťahu je <strong style={{ color: playerColor(g.players, cur.id) }}>{cur.name}</strong>. Jeho zahrané karty uvidíš na plániku aj v
+      prehľade ťahov.
+    </span>
+  );
+}
+
+function PlayerPick({
+  g,
   options,
-  value,
   onPick,
   extra,
-  g,
+  disabled,
 }: {
-  label: string;
-  options: PublicPlayer[];
-  value?: string;
-  onPick: (id: string) => void;
-  extra?: (p: PublicPlayer) => string;
   g: PlayerView;
+  options: PublicPlayer[];
+  onPick: (id: string) => void;
+  extra?: (p: PublicPlayer) => React.ReactNode;
+  disabled?: boolean;
 }) {
   return (
-    <div className="row">
-      <span>{label}</span>
+    <div className="pick-list">
       {options.map((p) => (
-        <button key={p.id} className={value === p.id ? 'primary' : ''} onClick={() => onPick(p.id)}>
-          <span className="row" style={{ gap: 4 }}>
-            <Figure color={playerColor(g.players, p.id)} size={16} />
-            {p.name}
-            {extra && <span style={{ fontWeight: 400 }}>· {extra(p)}</span>}
+        <button key={p.id} className="pick-player" disabled={disabled} onClick={() => onPick(p.id)}>
+          <Figure color={playerColor(g.players, p.id)} size={22} />
+          <span className="col" style={{ gap: 0, alignItems: 'flex-start' }}>
+            <span>
+              {p.name}
+              {p.id === g.me ? ' (ty)' : ''}
+            </span>
+            <span style={{ fontSize: 11, fontWeight: 400 }}>
+              voliči {voters(g, p.id)} · ruka {p.handCount}
+              {extra ? <> · {extra(p)}</> : null}
+            </span>
           </span>
         </button>
       ))}
@@ -540,79 +889,162 @@ function TargetPicker({
   );
 }
 
-function PendingPanel({
+/** One dialog for every card that needs a choice other than board cells. */
+function CardDialog({
   g,
   me,
-  pend,
+  card,
   prm,
-  act,
+  setPrm,
+  run,
+  busy,
+  canPlay,
+  canDiscard,
+  onCancel,
 }: {
   g: PlayerView;
   me: PublicPlayer;
-  pend: NonNullable<NonNullable<PlayerView['campaign']>['pending']>;
+  card: CardDef;
   prm: PlayParams;
-  act: Act;
+  setPrm: (p: PlayParams) => void;
+  run: (a: Action) => Promise<void>;
+  busy: boolean;
+  canPlay: boolean;
+  canDiscard: boolean;
+  onCancel: () => void;
 }) {
-  const [order, setOrder] = useState<string[]>(pend.type === 'reorder' ? pend.cards : []);
-  useEffect(() => {
-    if (pend.type === 'reorder') setOrder(pend.cards);
-  }, [pend]);
-  if (pend.type === 'autoVoter')
-    return <div className="panel">Všetky sľuby sú zahraté – klikni na voľné políčko svojho spektra a získaj voliča.</div>;
-  if (pend.type === 'removeOwn')
+  const kind = inputKind(card);
+  const send = (p: PlayParams) => void run({ type: 'play', cardId: card.id, ...p });
+  const repeatFrom = kind === 'repeat' && prm.target ? byId(g, prm.target) : null;
+  const sub = repeatFrom?.lastActivity ? CARD_BY_ID[repeatFrom.lastActivity]! : null;
+
+  const choose = (c: CardDef, done: (p: PlayParams) => void) => {
+    const k = inputKind(c);
+    const e = c.effects[0];
+    if (k === 'target' && e)
+      return (
+        <>
+          <span>{e.op === 'forceRemove' ? 'Vyber hráča, ktorý musí odstrániť voličov:' : 'Vyber hráča:'}</span>
+          <PlayerPick g={g} options={targetOptions(g, me, e.op)} onPick={(t) => done({ target: t })} disabled={busy} />
+        </>
+      );
+    if (k === 'pick')
+      return (
+        <>
+          <span>Vyber kartu z odhadzovacieho balíčka:</span>
+          <div className="pick-list">
+            {(me.discard ?? []).map((id) => (
+              <CardView key={id} id={id} width={92} onClick={() => done({ pick: id })} />
+            ))}
+          </div>
+        </>
+      );
     return (
-      <div className="panel col">
-        <span>
-          Musíš odstrániť <strong>{pend.count}</strong> svojich voličov. Vyber ich na plániku.
-        </span>
-        <button
-          className="primary"
-          disabled={(prm.cells?.length ?? 0) !== pend.count}
-          onClick={() => act({ type: 'removeOwn', cells: prm.cells ?? [] })}
-        >
-          Odstrániť
-        </button>
-      </div>
+      <button className="primary" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => done({})}>
+        Zahrať kartu
+      </button>
     );
-  if (pend.type === 'reorder') {
-    const move = (i: number, d: number) =>
-      setOrder((o) => {
-        const a = o.slice();
-        const j = i + d;
-        if (j < 0 || j >= a.length) return a;
-        [a[i], a[j]] = [a[j]!, a[i]!];
-        return a;
-      });
-    return (
-      <div className="panel col">
-        <span>Zoraď vrchné karty balíčka (vľavo = navrchu):</span>
-        <div className="row" style={{ alignItems: 'flex-start' }}>
-          {order.map((id, i) => (
-            <div key={id} className="col" style={{ alignItems: 'center' }}>
-              <CardView id={id} width={110} />
-              <div className="row" style={{ gap: 4 }}>
-                <button onClick={() => move(i, -1)}>←</button>
-                <button onClick={() => move(i, 1)}>→</button>
-              </div>
-            </div>
-          ))}
+  };
+
+  let body: React.ReactNode;
+  if (!canPlay) body = <span style={{ color: '#ffb4b4' }}>Túto kartu teraz nemôžeš zahrať.</span>;
+  else if (kind === 'repeat' && !sub)
+    body = (
+      <>
+        <span>Koho poslednú aktivitu zopakuješ?</span>
+        <PlayerPick
+          g={g}
+          options={targetOptions(g, me, 'repeatLast')}
+          disabled={busy}
+          extra={(p) => <strong>{p.lastActivity ? CARD_BY_ID[p.lastActivity]!.name : ''}</strong>}
+          onPick={(t) => {
+            const c = CARD_BY_ID[byId(g, t).lastActivity!]!;
+            const k = inputKind(c);
+            const cells = k === 'cells' ? cellNeed(g, me, c.effects[0]!) : 0;
+            if (k === 'none' || (k === 'cells' && cells === 0)) send({ target: t, sub: {} });
+            else setPrm({ target: t, sub: {} });
+          }}
+        />
+      </>
+    );
+  else if (kind === 'repeat' && sub)
+    body = (
+      <>
+        <span>
+          Opakuješ <strong>{sub.name}</strong>: <span className="muted">{sub.text}</span>
+        </span>
+        {choose(sub, (p) => send({ target: prm.target, sub: p }))}
+      </>
+    );
+  else body = choose(card, (p) => send(p));
+
+  return (
+    <Modal
+      title={card.kind === 'promise' ? 'Zahrať sľub' : 'Zahrať aktivitu'}
+      onClose={onCancel}
+      aside={<Timer small />}
+      footer={
+        <>
+          {canDiscard && (
+            <button className="danger" disabled={busy} onClick={() => void run({ type: 'discard', cardId: card.id })}>
+              Odhodiť kartu
+            </button>
+          )}
+          <button onClick={onCancel}>Zrušiť</button>
+        </>
+      }
+    >
+      <div className="card-dialog">
+        <CardView id={card.id} zoom={false} />
+        <div className="col">
+          <h3 style={{ margin: 0 }}>{card.name}</h3>
+          <span className="muted">{card.text}</span>
+          {body}
         </div>
-        <button className="primary" onClick={() => act({ type: 'reorder', order })}>
+      </div>
+    </Modal>
+  );
+}
+
+function ReorderDialog({ cards, run }: { cards: string[]; run: (a: Action) => Promise<void> }) {
+  const [order, setOrder] = useState(cards);
+  useEffect(() => setOrder(cards), [cards]);
+  const move = (i: number, d: number) =>
+    setOrder((o) => {
+      const a = o.slice();
+      const j = i + d;
+      if (j < 0 || j >= a.length) return a;
+      [a[i], a[j]] = [a[j]!, a[i]!];
+      return a;
+    });
+  return (
+    <Modal
+      title="Zoraď vrchné karty balíčka"
+      minimizable
+      aside={<Timer small />}
+      footer={
+        <button className="primary" onClick={() => void run({ type: 'reorder', order })}>
           Potvrdiť poradie
         </button>
-      </div>
-    );
-  }
-  return (
-    <div className="panel col">
-      <span>Vyber si kartu z balíčka:</span>
-      <div className="row">
-        {(me.deck ?? []).map((id) => (
-          <CardView key={id} id={id} width={100} onClick={() => act({ type: 'pickFromDeck', cardId: id })} />
+      }
+    >
+      <span className="muted">Vľavo = navrchu balíčka.</span>
+      <div className="row" style={{ alignItems: 'flex-start' }}>
+        {order.map((id, i) => (
+          <div key={id} className="col" style={{ alignItems: 'center' }}>
+            <CardView id={id} width={120} />
+            <div className="row" style={{ gap: 4 }}>
+              <button className="small" onClick={() => move(i, -1)}>
+                ←
+              </button>
+              <button className="small" onClick={() => move(i, 1)}>
+                →
+              </button>
+            </div>
+          </div>
         ))}
       </div>
-      {g.players.length === 0 && null}
-    </div>
+    </Modal>
   );
 }
 
@@ -624,103 +1056,125 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
   const cs = g.coalition!;
   const proposer = byId(g, cs.order[cs.idx]!);
   const need = Math.floor(g.players.reduce((a, p) => a + p.seats, 0) / 2) + 1;
-  const [members, setMembers] = useState<string[]>([]);
-  const [premier, setPremier] = useState<string>('');
-  useEffect(() => {
-    if (me) {
-      setMembers([me.id]);
-      setPremier(me.id);
-    }
-  }, [cs.idx, cs.round, me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const seats = members.reduce((a, m) => a + (g.players.find((p) => p.id === m)?.seats ?? 0), 0);
   const pr = cs.proposal;
+  const myVote = me && pr && pr.members.includes(me.id) && !(me.id in pr.votes);
 
   return (
-    <>
-      <div className="panel col">
-        <h3>Výsledky volieb · väčšina: {need} poslancov</h3>
-        {cs.order.map((id, i) => {
-          const p = byId(g, id);
-          return (
-            <div key={id} className="row" style={{ fontSize: 18 }}>
-              <span style={{ width: 24 }}>{i + 1}.</span>
-              <span style={{ width: 160 }}>
-                <PlayerChip p={p} players={g.players} me={g.me} />
-              </span>
-              <span className="row" style={{ gap: 0 }}>
-                {Array.from({ length: p.seats }, (_, k) => (
-                  <Figure key={k} color={playerColor(g.players, p.id)} size={26} />
-                ))}
-              </span>
-              <span className="muted">{p.seats}</span>
-            </div>
-          );
-        })}
-        <span className="muted">
-          Kolo návrhov {Math.min(cs.round, 2)} / 2 · navrhuje: <strong style={{ color: '#fff' }}>{proposer.name}</strong>
-        </span>
-      </div>
-      {pr ? (
-        <div className="panel col">
-          <span style={{ fontSize: 18 }}>
-            <strong>{byId(g, pr.by).name}</strong> navrhuje koalíciu{' '}
-            <strong>{pr.members.map((m) => byId(g, m).name).join(' + ')}</strong> · premiér <strong>{byId(g, pr.premier).name}</strong>
+    <div className="panel center-panel">
+      <h3>Výsledky volieb · väčšina: {need} poslancov</h3>
+      {cs.order.map((id, i) => {
+        const p = byId(g, id);
+        return (
+          <div key={id} className="seats-row">
+            <span>{i + 1}.</span>
+            <PlayerChip p={p} players={g.players} me={g.me} />
+            <span className="row" style={{ gap: 0 }}>
+              {Array.from({ length: p.seats }, (_, k) => (
+                <Figure key={k} color={playerColor(g.players, p.id)} size={28} />
+              ))}
+            </span>
+            <strong>{p.seats}</strong>
+          </div>
+        );
+      })}
+      <span className="muted">
+        Kolo návrhov {Math.min(cs.round, 2)} / 2 · navrhuje: <strong style={{ color: '#fff' }}>{proposer.name}</strong>. Ak sa nedohodnete,
+        koalíciu vytvoria najsilnejšie strany.
+      </span>
+      {pr && (
+        <div className="panel col" style={{ background: '#000' }}>
+          <span style={{ fontSize: 17 }}>
+            <strong>{byId(g, pr.by).name}</strong> navrhuje koalíciu <strong>{pr.members.map((m) => byId(g, m).name).join(' + ')}</strong> ·
+            premiér <strong>{byId(g, pr.premier).name}</strong>
           </span>
-          <div className="row">
-            {pr.members.map((m) => (
-              <span key={m} className="badge" style={{ background: m in pr.votes ? (pr.votes[m] ? '#2e8b3a' : 'var(--red)') : '#444', color: '#fff' }}>
-                {byId(g, m).name}: {m in pr.votes ? (pr.votes[m] ? 'ÁNO' : 'NIE') : '…'}
-              </span>
-            ))}
-          </div>
-          {me && pr.members.includes(me.id) && !(me.id in pr.votes) && (
-            <div className="row">
-              <VoteCard yes onClick={() => act({ type: 'voteProposal', accept: true })} />
-              <VoteCard yes={false} onClick={() => act({ type: 'voteProposal', accept: false })} />
-            </div>
-          )}
+          <ProposalVotes g={g} />
         </div>
-      ) : me && proposer.id === me.id ? (
-        <div className="panel col">
-          <h3>Navrhni koalíciu a premiéra</h3>
-          {cs.order.map((id) => {
-            const p = byId(g, id);
-            return (
-              <div key={id} className="row">
-                <label className="row" style={{ width: 220 }}>
-                  <input
-                    type="checkbox"
-                    checked={members.includes(id)}
-                    disabled={id === me.id}
-                    onChange={(e) => setMembers((cur) => (e.target.checked ? [...cur, id] : cur.filter((x) => x !== id)))}
-                  />
-                  {p.name} ({p.seats})
-                </label>
-                <label className="row muted">
-                  <input type="radio" name="premier" checked={premier === id} disabled={!members.includes(id)} onChange={() => setPremier(id)} />
-                  premiér
-                </label>
-              </div>
-            );
-          })}
-          <div className="row">
-            <button className="primary" disabled={seats < need || !members.includes(premier)} onClick={() => act({ type: 'propose', members, premier })}>
-              Navrhnúť ({seats} poslancov)
-            </button>
-            <button onClick={() => act({ type: 'skipProposal' })}>Preskočiť</button>
-          </div>
-        </div>
-      ) : (
-        <div className="panel muted">Čakáme na návrh hráča {proposer.name}…</div>
       )}
-    </>
+
+      {!pr && me && proposer.id === me.id && <ProposeDialog g={g} me={me} need={need} act={act} key={`${cs.round}:${cs.idx}`} />}
+      {pr && myVote && (
+        <Modal title="Návrh koalície" minimizable aside={<Timer small />}>
+          <span style={{ fontSize: 17 }}>
+            <strong>{byId(g, pr.by).name}</strong> navrhuje koalíciu <strong>{pr.members.map((m) => byId(g, m).name).join(' + ')}</strong>
+            {' · '}premiér <strong>{byId(g, pr.premier).name}</strong> (
+            {pr.members.reduce((a, m) => a + byId(g, m).seats, 0)} poslancov).
+          </span>
+          <ProposalVotes g={g} />
+          <span>Súhlasíš?</span>
+          <div className="row">
+            <VoteCard yes onClick={() => act({ type: 'voteProposal', accept: true })} />
+            <VoteCard yes={false} onClick={() => act({ type: 'voteProposal', accept: false })} />
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function ProposalVotes({ g }: { g: PlayerView }) {
+  const pr = g.coalition!.proposal!;
+  return (
+    <div className="row">
+      {pr.members.map((m) => (
+        <span key={m} className="badge" style={{ background: m in pr.votes ? (pr.votes[m] ? '#2e8b3a' : 'var(--red)') : '#444', color: '#fff' }}>
+          {byId(g, m).name}: {m in pr.votes ? (pr.votes[m] ? 'ÁNO' : 'NIE') : '…'}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ProposeDialog({ g, me, need, act }: { g: PlayerView; me: PublicPlayer; need: number; act: Act }) {
+  const cs = g.coalition!;
+  const [members, setMembers] = useState<string[]>([me.id]);
+  const [premier, setPremier] = useState<string>(me.id);
+  const seats = members.reduce((a, m) => a + (g.players.find((p) => p.id === m)?.seats ?? 0), 0);
+  return (
+    <Modal
+      title="Navrhni koalíciu a premiéra"
+      minimizable
+      aside={<Timer small />}
+      footer={
+        <>
+          <button onClick={() => act({ type: 'skipProposal' })}>Preskočiť</button>
+          <button className="primary" disabled={seats < need || !members.includes(premier)} onClick={() => act({ type: 'propose', members, premier })}>
+            Navrhnúť ({seats}/{need} poslancov)
+          </button>
+        </>
+      }
+    >
+      <span className="muted">Zaškrtni strany v koalícii (spolu aspoň {need} poslancov) a vyber premiéra.</span>
+      {cs.order.map((id) => {
+        const p = byId(g, id);
+        if (p.eliminated) return null;
+        return (
+          <div key={id} className="row" style={{ justifyContent: 'space-between' }}>
+            <label className="row" style={{ cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={members.includes(id)}
+                disabled={id === me.id}
+                onChange={(e) => setMembers((cur) => (e.target.checked ? [...cur, id] : cur.filter((x) => x !== id)))}
+              />
+              <PlayerChip p={p} players={g.players} me={g.me} />
+              <span className="muted">{p.seats} poslancov</span>
+            </label>
+            <label className="row muted" style={{ cursor: 'pointer' }}>
+              <input type="radio" name="premier" checked={premier === id} disabled={!members.includes(id)} onChange={() => setPremier(id)} />
+              premiér
+            </label>
+          </div>
+        );
+      })}
+    </Modal>
   );
 }
 
 function VoteCard({ yes, onClick }: { yes: boolean; onClick: () => void }) {
   return (
     <div className="selectable" onClick={onClick}>
-      <Img src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} width={150} alt={yes ? 'Áno' : 'Nie'} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} width={150} alt={yes ? 'Áno' : 'Nie'} style={{ display: 'block', borderRadius: 10 }} />
     </div>
   );
 }
@@ -729,220 +1183,299 @@ function VoteCard({ yes, onClick }: { yes: boolean; onClick: () => void }) {
 // Government
 // ---------------------------------------------------------------------------
 
-function Government({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | null; act: Act; acting: Map<string, string> }) {
   const gov = g.gov!;
   const promises = Object.values(gov.promises);
   const placedCount = (pid: string) =>
     promises.reduce((a, pr) => a + (pr.staff[pid] ?? 0), 0) + (gov.opp[pid]?.count ?? 0) + gov.requests.filter((r) => r.from === pid).length;
   const myIdle = me ? me.seats - placedCount(me.id) : 0;
   const committees = gov.step === 'committees';
+  const myRequests = me && committees ? gov.requests.filter((r) => gov.promises[r.cardId]?.owner === me.id) : [];
+  const rejected = (cardId: string) => !!me && (gov.rejected ?? []).some((r) => r.from === me.id && r.cardId === cardId);
 
   return (
     <>
-      {me && (
-        <div className="panel row" style={{ justifyContent: 'space-between' }}>
-          <span className="row">
-            Tvoji poslanci: <strong>{me.seats}</strong> · nečinní:
-            {Array.from({ length: Math.max(myIdle, 0) }, (_, k) => (
-              <Figure key={k} color={playerColor(g.players, me.id)} size={20} />
-            ))}
-            <strong>{myIdle}</strong>
-          </span>
-          {committees && (
-            <span className="row">
-              <span className="muted">Pripravení: {gov.ready.length}/{g.players.filter((p) => !p.eliminated).length}</span>
-              <button
-                className={gov.ready.includes(me.id) ? '' : 'primary'}
-                onClick={() => act({ type: 'ready', ready: !gov.ready.includes(me.id) })}
-              >
-                {gov.ready.includes(me.id) ? 'Ešte nie som hotový' : 'Hotovo'}
-              </button>
-            </span>
-          )}
-        </div>
-      )}
+      <div className="panel strip">
+        <GovStrip g={g} me={me} act={act} myIdle={myIdle} />
+      </div>
 
-      {committees && me && gov.requests.some((r) => gov.promises[r.cardId]?.owner === me.id) && (
-        <div className="panel col">
-          <h3>Žiadosti o pomoc so sľubmi</h3>
-          {gov.requests
-            .filter((r) => gov.promises[r.cardId]?.owner === me.id)
-            .map((r) => (
-              <div key={r.id} className="row">
-                <PlayerChip p={byId(g, r.from)} players={g.players} me={g.me} /> chce dať poslanca na <strong>{CARD_BY_ID[r.cardId]?.name}</strong>
+      <div className="gov-rows">
+        {g.players
+          .filter((p) => !p.eliminated)
+          .map((owner) => {
+            const list = promises.filter((pr) => pr.owner === owner.id);
+            const opp = gov.opp[owner.id];
+            const showOppControls = committees && me?.id === owner.id && me.role === 'opposition';
+            return (
+              <div
+                key={owner.id}
+                className={`panel gov-row${acting.has(owner.id) ? ' acting' : ''}`}
+                style={{ '--pc': playerColor(g.players, owner.id) } as React.CSSProperties}
+              >
+                <div className="gov-owner">
+                  <PlayerChip p={owner} players={g.players} me={g.me} />
+                  <span className="row" style={{ gap: 3 }}>
+                    {owner.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>PREMIÉR</span>}
+                    {owner.role && <span className="badge">{owner.role === 'coalition' ? 'KOALÍCIA' : 'OPOZÍCIA'}</span>}
+                  </span>
+                  <span className="muted">{owner.seats} poslancov</span>
+                </div>
+                <div className="gov-cards">
+                  {list.map((pr) => {
+                    const total = Object.values(pr.staff).reduce((a, b) => a + b, 0);
+                    const pending = gov.requests.filter((r) => r.cardId === pr.cardId);
+                    const mine = me ? (pr.staff[me.id] ?? 0) : 0;
+                    const myPending = me ? pending.some((r) => r.from === me.id) : false;
+                    const value = CARD_BY_ID[pr.cardId]?.value ?? 1;
+                    const refused = rejected(pr.cardId);
+                    return (
+                      <div key={pr.cardId} className="gov-slot">
+                        <CardView id={pr.cardId} fill dim={pr.done}>
+                          {pr.done ? (
+                            <span className="badge">SPLNENÝ</span>
+                          ) : (
+                            <>
+                              {Object.entries(pr.staff).flatMap(([pid, n]) =>
+                                Array.from({ length: n }, (_, k) => <Figure key={pid + k} color={playerColor(g.players, pid)} size="30%" />),
+                              )}
+                              {pending.map((r) => (
+                                <span key={r.id} style={{ opacity: 0.45, width: '30%', display: 'flex' }} title="Čaká na súhlas majiteľa">
+                                  <Figure color={playerColor(g.players, r.from)} size="100%" />
+                                </span>
+                              ))}
+                            </>
+                          )}
+                        </CardView>
+                        {!pr.done && (
+                          <div className="slot-ctl">
+                            <span title="Poslanci na sľube / potrebných">
+                              {total}/{value}
+                              {total >= value ? ' ✓' : ''}
+                            </span>
+                            {committees && me && (
+                              <>
+                                <button
+                                  disabled={myIdle <= 0 || myPending || refused}
+                                  title={refused ? 'Majiteľ tvoju pomoc tento rok odmietol' : owner.id === me.id ? 'Pridať poslanca' : 'Požiadať o pridanie poslanca'}
+                                  onClick={() => act({ type: 'place', cardId: pr.cardId })}
+                                >
+                                  +
+                                </button>
+                                <button disabled={mine <= 0 && !myPending} onClick={() => act({ type: 'unplace', cardId: pr.cardId })}>
+                                  −
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {showOppControls ? (
+                    <OppControls g={g} me={me!} idle={myIdle} act={act} />
+                  ) : (
+                    opp && (
+                      <div className="gov-slot">
+                        <CardView src="/ui/back.webp" fill zoom={false}>
+                          {Array.from({ length: opp.count }, (_, k) => (
+                            <Figure key={k} color={playerColor(g.players, owner.id)} size="30%" />
+                          ))}
+                        </CardView>
+                        <div className="slot-ctl muted">opozičná aktivita</div>
+                      </div>
+                    )
+                  )}
+                  {!list.length && !opp && !showOppControls && <span className="muted" style={{ alignSelf: 'center' }}>Žiadne vyložené sľuby.</span>}
+                </div>
+              </div>
+            );
+          })}
+      </div>
+
+      {myRequests.length > 0 && (
+        <Modal title="Žiadosť o pomoc so sľubom" minimizable aside={<Timer small />}>
+          <span className="muted">Ak prijmeš, poslanec zostane na tvojom sľube. Odmietnutý hráč ťa o tento sľub tento rok už nepožiada.</span>
+          {myRequests.map((r) => (
+            <div key={r.id} className="row" style={{ justifyContent: 'space-between' }}>
+              <span className="row">
+                <CardView id={r.cardId} width={56} />
+                <span>
+                  <PlayerChip p={byId(g, r.from)} players={g.players} me={g.me} /> chce dať poslanca na <strong>{CARD_BY_ID[r.cardId]?.name}</strong>
+                </span>
+              </span>
+              <span className="row">
                 <button className="ok" onClick={() => act({ type: 'respond', requestId: r.id, accept: true })}>
                   Prijať
                 </button>
                 <button className="danger" onClick={() => act({ type: 'respond', requestId: r.id, accept: false })}>
                   Odmietnuť
                 </button>
-              </div>
-            ))}
-        </div>
-      )}
-
-      {committees && me?.role === 'opposition' && <OppPicker g={g} me={me} idle={myIdle} act={act} />}
-      {gov.step === 'briefing' && <Briefing g={g} me={me} act={act} />}
-      {gov.step === 'caucus' && <Caucus g={g} me={me} act={act} />}
-      {gov.step === 'voting' && <Voting g={g} me={me} act={act} />}
-
-      {g.players
-        .filter((p) => !p.eliminated)
-        .map((owner) => {
-          const list = promises.filter((pr) => pr.owner === owner.id);
-          const opp = gov.opp[owner.id];
-          return (
-            <div key={owner.id} className="panel col">
-              <div className="row">
-                <PlayerChip p={owner} players={g.players} me={g.me} />
-                <ComboBadge combo={owner.combo} />
-                {owner.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>PREMIÉR</span>}
-              </div>
-              <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
-                {list.map((pr) => {
-                  const total = Object.values(pr.staff).reduce((a, b) => a + b, 0);
-                  const pending = gov.requests.filter((r) => r.cardId === pr.cardId);
-                  const mine = me ? (pr.staff[me.id] ?? 0) : 0;
-                  const myPending = me ? pending.some((r) => r.from === me.id) : false;
-                  const value = CARD_BY_ID[pr.cardId]?.value ?? 1;
-                  return (
-                    <div key={pr.cardId} className="col" style={{ gap: 4, alignItems: 'center' }}>
-                      {pr.done ? (
-                        <div style={{ position: 'relative' }}>
-                          <Img src="/ui/back.webp" width={120} alt="Splnený sľub" />
-                          <span className="badge" style={{ position: 'absolute', bottom: 8, left: 8 }}>
-                            SPLNENÝ
-                          </span>
-                        </div>
-                      ) : (
-                        <CardView id={pr.cardId} width={120}>
-                          {Object.entries(pr.staff).flatMap(([pid, n]) =>
-                            Array.from({ length: n }, (_, k) => <Figure key={pid + k} color={playerColor(g.players, pid)} size={32} />),
-                          )}
-                          {pending.map((r) => (
-                            <span key={r.id} style={{ opacity: 0.45 }}>
-                              <Figure color={playerColor(g.players, r.from)} size={32} />
-                            </span>
-                          ))}
-                        </CardView>
-                      )}
-                      {!pr.done && (
-                        <span className="muted" style={{ fontSize: 12 }}>
-                          {total} / {value} {total >= value ? '✓' : ''}
-                        </span>
-                      )}
-                      {committees && me && !pr.done && (
-                        <div className="row" style={{ gap: 4 }}>
-                          <button disabled={myIdle <= 0 || myPending} onClick={() => act({ type: 'place', cardId: pr.cardId })}>
-                            +
-                          </button>
-                          <button disabled={mine <= 0 && !myPending} onClick={() => act({ type: 'unplace', cardId: pr.cardId })}>
-                            −
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {opp && (
-                  <div className="col" style={{ gap: 4, alignItems: 'center' }}>
-                    <CardView id={opp.card ? '' : ''} width={120}>
-                      {Array.from({ length: opp.count }, (_, k) => (
-                        <Figure key={k} color={playerColor(g.players, owner.id)} size={28} />
-                      ))}
-                    </CardView>
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      opozičná aktivita{opp.card ? ` (${opp.card === 'kritika' ? 'kritika' : 'antikampaň'})` : ''}
-                    </span>
-                  </div>
-                )}
-                {!list.length && !opp && <span className="muted">Žiadne vyložené sľuby.</span>}
-              </div>
+              </span>
             </div>
-          );
-        })}
+          ))}
+        </Modal>
+      )}
+      {gov.step === 'briefing' && <CriticizeDialog g={g} me={me} act={act} />}
+      {gov.step === 'caucus' && me?.premier && <CaucusDialog g={g} act={act} />}
+      {gov.step === 'voting' && <VoteDialog g={g} me={me} act={act} />}
     </>
   );
 }
 
-function OppPicker({ g, me, idle, act }: { g: PlayerView; me: PublicPlayer; idle: number; act: Act }) {
-  const cur = g.gov!.opp[me.id];
-  const [card, setCard] = useState<'kritika' | 'antikampan'>(cur?.card ?? 'kritika');
-  const [count, setCount] = useState(cur?.count ?? 0);
-  const max = idle + (cur?.count ?? 0);
-  return (
-    <div className="panel col">
-      <h3>Opozičná aktivita (položená lícom dolu)</h3>
-      <div className="row" style={{ alignItems: 'flex-start' }}>
-        {(['kritika', 'antikampan'] as const).map((c) => (
-          <div key={c} className="selectable" onClick={() => setCard(c)} style={{ outline: card === c ? '3px solid #fff' : 'none', borderRadius: 10 }}>
-            <Img src={`/ui/${c}.webp`} width={150} alt={c} />
-          </div>
-        ))}
-        <div className="col">
-          <span>Počet poslancov na aktivite (max {max}):</span>
-          <div className="row">
-            <button onClick={() => setCount((n) => Math.max(0, n - 1))}>−</button>
-            <strong style={{ fontSize: 22, minWidth: 24, textAlign: 'center' }}>{count}</strong>
-            <button onClick={() => setCount((n) => Math.min(max, n + 1))}>+</button>
-          </div>
-          <button className="primary" onClick={() => act({ type: 'setOpposition', card, count })}>
-            Uložiť
-          </button>
-          {cur && (
-            <span className="muted">
-              Uložené: {cur.card === 'kritika' ? 'Konštruktívna kritika' : 'Antikampaň'}, {cur.count} poslancov
-            </span>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Briefing({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | null; act: Act; myIdle: number }) {
   const gov = g.gov!;
-  const targets =
-    me && gov.pendingRemovals.includes(me.id)
-      ? Object.values(gov.promises).flatMap((pr) =>
-          pr.done ? [] : Object.entries(pr.staff).filter(([t, n]) => t !== me.id && n > 0).map(([t]) => ({ cardId: pr.cardId, target: t })),
-        )
-      : [];
-  const revealed = Object.entries(gov.revealed ?? {});
-  return (
-    <div className="panel col">
-      <h3>Odhalené opozičné aktivity</h3>
-      {!revealed.length && <span className="muted">Opozícia tento rok nehrala žiadnu aktivitu.</span>}
-      <div className="row" style={{ alignItems: 'flex-start' }}>
-        {revealed.map(([pid, o]) => (
-          <div key={pid} className="col" style={{ alignItems: 'center' }}>
-            <Img src={`/ui/${o.card}.webp`} width={130} alt={o.card} />
-            <PlayerChip p={byId(g, pid)} players={g.players} me={g.me} />
-            <span className="muted">{o.count} poslancov</span>
-          </div>
-        ))}
-      </div>
-      {targets.length > 0 && (
-        <>
-          <span>Odstráň 1 poslanca iného hráča z pripravovaného sľubu:</span>
-          <div className="row">
-            {targets.map((t) => (
-              <button key={t.cardId + t.target} onClick={() => act({ type: 'criticize', ...t })}>
-                {byId(g, t.target).name} · {CARD_BY_ID[t.cardId]?.name}
-              </button>
+  const live = g.players.filter((p) => !p.eliminated);
+  if (gov.step === 'committees')
+    return (
+      <>
+        {me ? (
+          <span className="row">
+            Tvoji poslanci: <strong>{me.seats}</strong> · voľní:
+            {Array.from({ length: Math.max(myIdle, 0) }, (_, k) => (
+              <Figure key={k} color={playerColor(g.players, me.id)} size={20} />
             ))}
-            <button onClick={() => act({ type: 'skipCriticize' })}>Neodstrániť</button>
-          </div>
+            <strong>{myIdle}</strong>
+          </span>
+        ) : (
+          <span />
+        )}
+        <span className="muted" style={{ fontSize: 12 }}>
+          + pridá poslanca, − ho vráti. Na cudzí sľub so súhlasom majiteľa.
+        </span>
+        {me && (
+          <span className="row">
+            <span className="muted">
+              Pripravení: {gov.ready.length}/{live.length}
+            </span>
+            <button
+              className={gov.ready.includes(me.id) ? '' : 'primary'}
+              onClick={() => act({ type: 'ready', ready: !gov.ready.includes(me.id) })}
+            >
+              {gov.ready.includes(me.id) ? 'Ešte nie som hotový' : 'Hotovo'}
+            </button>
+          </span>
+        )}
+      </>
+    );
+  if (gov.step === 'briefing') {
+    const revealed = Object.entries(gov.revealed ?? {});
+    return (
+      <>
+        <span className="row">
+          <strong>Odhalené opozičné aktivity:</strong>
+          {!revealed.length && <span className="muted">Opozícia tento rok nehrala žiadnu aktivitu.</span>}
+          {revealed.map(([pid, o]) => (
+            <span key={pid} className="row" style={{ gap: 4 }}>
+              <CardView src={`/ui/${o.card}.webp`} width={36} />
+              <PlayerChip p={byId(g, pid)} players={g.players} me={g.me} />
+              <span className="muted">
+                {o.card === 'kritika' ? 'kritika' : 'antikampaň'}, {o.count} posl.
+              </span>
+            </span>
+          ))}
+        </span>
+        {gov.pendingRemovals.length > 0 && <span className="muted">Kritici vyberajú, koho poslanca odstránia…</span>}
+      </>
+    );
+  }
+  if (gov.step === 'caucus') {
+    const premier = live.find((p) => p.premier);
+    return (
+      <span className="row">
+        <strong>Na hlasovanie:</strong>
+        {gov.agenda.map((id, i) => (
+          <span key={id} className="row" style={{ gap: 4 }}>
+            {i + 1}. <CardView id={id} width={36} />
+          </span>
+        ))}
+        {!gov.agenda.length && <span className="muted">Žiadny sľub nie je pripravený.</span>}
+        <span className="muted">Poradie určuje premiér {premier?.name}. Ešte môžete diskutovať.</span>
+      </span>
+    );
+  }
+  const id = gov.agenda[gov.voteIdx];
+  return (
+    <span className="row">
+      <strong>
+        Hlasovanie {gov.voteIdx + 1}/{gov.agenda.length}:
+      </strong>
+      {id && (
+        <>
+          <CardView id={id} width={36} />
+          <span>
+            {CARD_BY_ID[id]?.name} ({byId(g, gov.promises[id]!.owner).name})
+          </span>
         </>
       )}
-      {gov.pendingRemovals.length > 0 && !targets.length && (
-        <span className="muted">Čakáme, kým kritici odstránia poslancov…</span>
-      )}
+      <span className="muted">Hlasovali: {gov.voted.map((v) => byId(g, v).name).join(', ') || '—'}</span>
+    </span>
+  );
+}
+
+function OppControls({ g, me, idle, act }: { g: PlayerView; me: PublicPlayer; idle: number; act: Act }) {
+  const cur = g.gov!.opp[me.id];
+  const [card, setCard] = useState<'kritika' | 'antikampan'>(cur?.card ?? 'antikampan');
+  const count = cur?.count ?? 0;
+  const max = idle + count;
+  const save = (c: 'kritika' | 'antikampan', n: number) => act({ type: 'setOpposition', card: c, count: n });
+  return (
+    <div className="gov-slot">
+      <CardView src={`/ui/${card}.webp`} fill>
+        {Array.from({ length: count }, (_, k) => (
+          <Figure key={k} color={playerColor(g.players, me.id)} size="30%" />
+        ))}
+      </CardView>
+      <div className="slot-ctl">
+        <button
+          title={`Prepnúť na ${card === 'kritika' ? 'Antikampaň' : 'Konštruktívnu kritiku'}`}
+          onClick={() => {
+            const next = card === 'kritika' ? 'antikampan' : 'kritika';
+            setCard(next);
+            if (count > 0) void save(next, count);
+          }}
+        >
+          ⇄
+        </button>
+        <button disabled={count <= 0} onClick={() => save(card, count - 1)}>
+          −
+        </button>
+        <strong>{count}</strong>
+        <button disabled={count >= max} onClick={() => save(card, count + 1)}>
+          +
+        </button>
+      </div>
     </div>
   );
 }
 
-function Caucus({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+function CriticizeDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+  const gov = g.gov!;
+  if (!me || !gov.pendingRemovals.includes(me.id)) return null;
+  const targets = Object.values(gov.promises).flatMap((pr) =>
+    pr.done ? [] : Object.entries(pr.staff).filter(([t, n]) => t !== me.id && n > 0).map(([t]) => ({ cardId: pr.cardId, target: t })),
+  );
+  return (
+    <Modal
+      title="Konštruktívna kritika"
+      minimizable
+      aside={<Timer small />}
+      footer={<button onClick={() => act({ type: 'skipCriticize' })}>Neodstrániť nikoho</button>}
+    >
+      <span>Môžeš odstrániť 1 poslanca iného hráča z pripravovaného sľubu.</span>
+      <div className="pick-list">
+        {targets.map((t) => (
+          <button key={t.cardId + t.target} className="pick-player" onClick={() => act({ type: 'criticize', ...t })}>
+            <Figure color={playerColor(g.players, t.target)} size={22} />
+            {byId(g, t.target).name} · {CARD_BY_ID[t.cardId]?.name}
+          </button>
+        ))}
+        {!targets.length && <span className="muted">Nie je koho odstrániť.</span>}
+      </div>
+    </Modal>
+  );
+}
+
+function CaucusDialog({ g, act }: { g: PlayerView; act: Act }) {
   const gov = g.gov!;
   const [order, setOrder] = useState(gov.agenda);
   useEffect(() => setOrder(gov.agenda), [gov.agenda]);
@@ -955,8 +1488,18 @@ function Caucus({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: A
       return a;
     });
   return (
-    <div className="panel col">
-      <h3>Poradie hlasovania</h3>
+    <Modal
+      title="Urči poradie hlasovania"
+      minimizable
+      wide
+      aside={<Timer small />}
+      footer={
+        <button className="primary" onClick={() => act({ type: 'order', cardIds: order })}>
+          Potvrdiť poradie
+        </button>
+      }
+    >
+      <span className="muted">Ako premiér určuješ, v akom poradí sa bude o sľuboch hlasovať.</span>
       <div className="row" style={{ alignItems: 'flex-start' }}>
         {order.map((id, i) => (
           <div key={id} className="col" style={{ alignItems: 'center' }}>
@@ -965,67 +1508,61 @@ function Caucus({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: A
             <span className="muted" style={{ fontSize: 12 }}>
               {byId(g, gov.promises[id]!.owner).name}
             </span>
-            {me?.premier && (
-              <div className="row" style={{ gap: 4 }}>
-                <button onClick={() => move(i, -1)}>←</button>
-                <button onClick={() => move(i, 1)}>→</button>
-              </div>
-            )}
+            <div className="row" style={{ gap: 4 }}>
+              <button className="small" onClick={() => move(i, -1)}>
+                ←
+              </button>
+              <button className="small" onClick={() => move(i, 1)}>
+                →
+              </button>
+            </div>
           </div>
         ))}
       </div>
-      {me?.premier ? (
-        <button className="primary" onClick={() => act({ type: 'order', cardIds: order })}>
-          Potvrdiť poradie
-        </button>
-      ) : (
-        <span className="muted">Poradie určuje premiér. Ešte môžete diskutovať o podpore v hlasovaní.</span>
-      )}
-    </div>
+    </Modal>
   );
 }
 
-function Voting({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+function VoteDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
   const gov = g.gov!;
   const id = gov.agenda[gov.voteIdx];
-  if (!id) return null;
-  const voted = me ? gov.voted.includes(me.id) || me.eliminated : true;
-  const owner = byId(g, gov.promises[id]!.owner);
+  if (!id || !me || me.eliminated || gov.voted.includes(me.id)) return null;
+  const pr = gov.promises[id]!;
+  const owner = byId(g, pr.owner);
+  const c = CARD_BY_ID[id];
   return (
-    <div className="panel col">
-      <h3>
-        Hlasovanie {gov.voteIdx + 1} / {gov.agenda.length}
-      </h3>
-      <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
-        <CardView id={id} width={180} />
+    <Modal title={`Hlasovanie ${gov.voteIdx + 1}/${gov.agenda.length}`} minimizable aside={<Timer small />} key={id}>
+      <div className="card-dialog">
+        <CardView id={id} zoom={false} />
         <div className="col">
+          <h3 style={{ margin: 0 }}>{c?.name}</h3>
           <span>
-            Sľub hráča <PlayerChip p={owner} players={g.players} me={g.me} />
+            Sľub hráča <PlayerChip p={owner} players={g.players} me={g.me} /> · hodnota {c?.value ?? 1}
           </span>
-          {!voted ? (
-            <div className="row">
-              <VoteCard yes onClick={() => act({ type: 'vote', yes: true })} />
-              <VoteCard yes={false} onClick={() => act({ type: 'vote', yes: false })} />
-            </div>
-          ) : (
-            <span className="muted">Hlas odovzdaný.</span>
-          )}
-          <span className="muted">
-            Hlasovali: {gov.voted.map((v) => byId(g, v).name).join(', ') || '—'}
+          <span className="row" style={{ gap: 2 }}>
+            Na sľube:
+            {Object.entries(pr.staff).flatMap(([pid, n]) =>
+              Array.from({ length: n }, (_, k) => <Figure key={pid + k} color={playerColor(g.players, pid)} size={22} />),
+            )}
           </span>
+          <span className="muted">Hlasovali: {gov.voted.map((v) => byId(g, v).name).join(', ') || '—'}</span>
+          <div className="row">
+            <VoteCard yes onClick={() => act({ type: 'vote', yes: true })} />
+            <VoteCard yes={false} onClick={() => act({ type: 'vote', yes: false })} />
+          </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 
 function Ended({ g }: { g: PlayerView }) {
   const sorted = g.players.slice().sort((a, b) => b.points - a.points);
   return (
-    <div className="panel col">
-      <h3>Výsledné poradie</h3>
+    <div className="panel center-panel" style={{ justifyContent: 'center', alignItems: 'center' }}>
+      <h2>Výsledné poradie</h2>
       {sorted.map((p, i) => (
-        <div key={p.id} className="row" style={{ fontSize: 22 }}>
+        <div key={p.id} className="row" style={{ fontSize: 24 }}>
           {i + 1}. <PlayerChip p={p} players={g.players} me={g.me} /> <strong>{p.points} b.</strong>
           {g.winners.includes(p.id) && <span className="badge">VÍŤAZ</span>}
         </div>

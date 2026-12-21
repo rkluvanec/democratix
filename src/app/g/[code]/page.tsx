@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useState } from 'react';
+import { use, useEffect, useState } from 'react';
 import { api, saveSession, BOT_LEVEL_NAME, type BotLevel } from '@/client/api';
 import { BotBadge, Chat } from '@/client/Chat';
 import { Game } from '@/client/Game';
@@ -13,6 +13,12 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
   const { session, setSession, view, error, setError, act, sendChat, clockOffset } = useGame(code);
   const [name, setName] = useState('');
   const [level, setLevel] = useState<BotLevel>('medium');
+  // Errors are shown as a toast; hide it after a while.
+  useEffect(() => {
+    if (!error || !view) return;
+    const t = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(t);
+  }, [error, view, setError]);
 
   if (!view) {
     return (
@@ -121,12 +127,12 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
   return (
     <main>
       {error && (
-        <div className="error" style={{ margin: 12 }} onClick={() => setError(null)}>
+        <div className="error toast" onClick={() => setError(null)}>
           {error}
         </div>
       )}
-      {!joined && <div className="panel" style={{ margin: 12 }}>Sleduješ hru ako divák.</div>}
       <Game
+        spectator={!joined}
         g={view.game!}
         act={act}
         clockOffset={clockOffset}
