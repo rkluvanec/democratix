@@ -42,11 +42,11 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
     const isHost = view.me === view.lobby.host;
     const n = view.lobby.players.length;
     return (
-      <main style={{ maxWidth: 480, margin: '8vh auto', padding: 16 }} className="col">
+      <main className="lobby col">
         <h1>DEMOCRATIX</h1>
-        <div className="panel col">
+        <div className="panel col lobby-code">
           <span className="muted">Kód hry</span>
-          <span style={{ fontSize: 40, letterSpacing: 6, fontWeight: 700 }}>{view.code}</span>
+          <span className="code">{view.code}</span>
           <span className="muted">Pošli kód alebo odkaz ostatným hráčom.</span>
         </div>
         {error && <div className="error">{error}</div>}
@@ -119,7 +119,7 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
           </button>
         )}
         {joined && !isHost && <span className="muted">Čakáme, kým zakladateľ spustí hru…</span>}
-        <Chat chat={view.chat} players={view.lobby.players} send={joined ? sendChat : null} />
+        <Chat fill chat={view.chat} players={view.lobby.players} send={joined ? sendChat : null} />
       </main>
     );
   }

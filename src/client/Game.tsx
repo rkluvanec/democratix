@@ -1,15 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } from '@/engine/cards';
 import type { Action, PlayParams } from '@/engine/engine';
 import { ORIENTATIONS, spectrum } from '@/engine/orientations';
-import type { LastPlay } from '@/engine/state';
+import type { LastPlay, LogEntry } from '@/engine/state';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
 import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
 import { BotBadge, Chat } from './Chat';
-import { CardView, ComboBadge, Figure, Modal, PlayerChip, ZoomContext, goalImage, playerColor } from './ui';
+import { CardView, ComboBadge, DIR_COLOR, Figure, Modal, PlayerChip, ZoomContext, goalImage, playerColor } from './ui';
 
 type Act = (a: Action) => Promise<void>;
 
@@ -128,6 +128,45 @@ function statusText(g: PlayerView): string {
 // Screen
 // ---------------------------------------------------------------------------
 
+/** Phones and narrow windows held upright get their own layout: board, hand and players on one screen, the rest in drawers. */
+const PHONE_QUERY = '(orientation: portrait) and (max-width: 900px)';
+const PhoneContext = createContext(false);
+
+function usePhone() {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(PHONE_QUERY);
+      m.addEventListener('change', cb);
+      return () => m.removeEventListener('change', cb);
+    },
+    () => window.matchMedia(PHONE_QUERY).matches,
+    () => false,
+  );
+}
+
+/** Chat messages from others that arrived while the chat drawer was closed. */
+function useUnread(chat: ChatMessage[], me: string | null, open: boolean) {
+  const lastId = chat.at(-1)?.id ?? 0;
+  const [seen, setSeen] = useState(lastId);
+  useEffect(() => {
+    if (open) setSeen(lastId);
+  }, [open, lastId]);
+  return open ? 0 : chat.filter((m) => m.id > seen && m.from !== me).length;
+}
+
+function phoneTitle(g: PlayerView): string {
+  switch (g.phase) {
+    case 'campaign':
+      return `Kampaň · ${g.board.filter(Boolean).length}/15 voličov`;
+    case 'government':
+      return g.gov ? `Rok ${g.gov.year} · ${STEP_NAME[g.gov.step]}` : 'Vládne obdobie';
+    case 'coalition':
+      return 'Voľby a koalícia';
+    default:
+      return PHASE_NAME[g.phase] ?? '';
+  }
+}
+
 export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onLobby }: Props) {
   const me = g.players.find((p) => p.id === g.me) ?? null;
   const secs = useCountdown(g.deadline, clockOffset);
@@ -135,84 +174,234 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
   const [help, setHelp] = useState(false);
   const acting = actingPlayers(g);
   const queue = usePlayQueue(g.campaign?.plays, g.me);
+  const phone = usePhone();
+  const [drawer, setDrawer] = useState<'players' | 'info' | null>(null);
+  const unread = useUnread(chat, g.me, drawer === 'info');
+
+  const goal = me && (
+    <div className="panel goal">
+      <h3>Tvoja strana</h3>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={goalImage(me.combo)} alt="Cieľová karta" onClick={() => setZoom(goalImage(me.combo))} />
+    </div>
+  );
+  const chatPanel = (
+    <Chat
+      fill
+      chat={chat}
+      players={g.players}
+      send={sendChat}
+      disabled={g.phase === 'government' && g.gov?.step === 'voting' ? 'Počas hlasovania sa nediskutuje' : undefined}
+    />
+  );
+  const main = (
+    <section className="gx-main">
+      {g.phase === 'setup' && <Setup g={g} me={me} act={act} />}
+      {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} spot={queue.current} skipSpot={queue.skip} />}
+      {g.phase === 'coalition' && <Coalition g={g} me={me} act={act} />}
+      {g.phase === 'government' && <Government g={g} me={me} act={act} acting={acting} />}
+      {g.phase === 'ended' && <Ended g={g} onLobby={onLobby ?? null} />}
+    </section>
+  );
 
   return (
     <SecsContext.Provider value={secs}>
       <ZoomContext.Provider value={setZoom}>
-        <div className="gx">
-          <header className="panel gx-top">
-            <div className="col" style={{ gap: 0, minWidth: 0 }}>
-              <h2>
-                {PHASE_NAME[g.phase]}
-                {g.phase === 'government' && g.gov ? ` · ${STEP_NAME[g.gov.step]}` : ''}
-              </h2>
-              <span className="muted gx-status">{statusText(g)}</span>
+        <PhoneContext.Provider value={phone}>
+          {phone ? (
+            <div className="gx phone">
+              <header className="panel gx-top">
+                <div className="col" style={{ gap: 0, minWidth: 0 }}>
+                  <h2>
+                    {phoneTitle(g)}
+                    {g.phase === 'campaign' && g.campaign!.dir === -1 && (
+                      <span className="badge" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
+                        OPAČNE
+                      </span>
+                    )}
+                    {spectator && (
+                      <span className="badge" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
+                        DIVÁK
+                      </span>
+                    )}
+                  </h2>
+                  <span className="muted gx-status">{statusText(g)}</span>
+                </div>
+                <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
+                  <Timer />
+                  <button className="icon-btn" onClick={() => setDrawer('players')} aria-label="Hráči a tvoja strana" title="Hráči a tvoja strana">
+                    <IconPlayers />
+                  </button>
+                  <button className="icon-btn" onClick={() => setDrawer('info')} aria-label="Chat a priebeh hry" title="Chat a priebeh hry">
+                    <IconChat />
+                    {unread > 0 && <span className="dot">{unread}</span>}
+                  </button>
+                </div>
+              </header>
+              {g.phase !== 'government' && <PlayerStrip g={g} bots={bots} acting={acting} onOpen={() => setDrawer('players')} />}
+              {main}
             </div>
-            <div className="row" style={{ flexWrap: 'nowrap', gap: 12 }}>
-              {spectator && <span className="badge">DIVÁK</span>}
-              {g.phase === 'campaign' && g.campaign!.dir === -1 && <span className="badge">OPAČNÉ PORADIE</span>}
+          ) : (
+            <div className="gx">
+              <header className="panel gx-top">
+                <div className="col" style={{ gap: 0, minWidth: 0 }}>
+                  <h2>
+                    {PHASE_NAME[g.phase]}
+                    {g.phase === 'government' && g.gov ? ` · ${STEP_NAME[g.gov.step]}` : ''}
+                  </h2>
+                  <span className="muted gx-status">{statusText(g)}</span>
+                </div>
+                <div className="row" style={{ flexWrap: 'nowrap', gap: 12 }}>
+                  {spectator && <span className="badge">DIVÁK</span>}
+                  {g.phase === 'campaign' && g.campaign!.dir === -1 && <span className="badge">OPAČNÉ PORADIE</span>}
+                  {g.phase === 'campaign' && (
+                    <span style={{ whiteSpace: 'nowrap' }}>
+                      Voliči na plániku <strong style={{ fontSize: 20 }}>{g.board.filter(Boolean).length}</strong>/15
+                    </span>
+                  )}
+                  {g.phase === 'government' && g.gov && <YearTrack year={g.gov.year} />}
+                  {g.phase === 'campaign' && (
+                    <button className="small" onClick={() => setHelp(true)}>
+                      Pomôcky
+                    </button>
+                  )}
+                  <Timer />
+                </div>
+              </header>
+
+              <aside className="gx-side">
+                <Players g={g} bots={bots} acting={acting} />
+                {goal}
+              </aside>
+
+              {main}
+
+              <aside className="gx-side">
+                {g.phase === 'government' && <LastVote g={g} />}
+                {chatPanel}
+                <GameLog g={g} />
+              </aside>
+            </div>
+          )}
+
+          {phone && drawer === 'players' && (
+            <Drawer side="left" title="Hráči" onClose={() => setDrawer(null)}>
+              <Players g={g} bots={bots} acting={acting} />
+              {goal}
               {g.phase === 'campaign' && (
-                <span style={{ whiteSpace: 'nowrap' }}>
-                  Voliči na plániku <strong style={{ fontSize: 20 }}>{g.board.filter(Boolean).length}</strong>/15
-                </span>
-              )}
-              {g.phase === 'government' && g.gov && <YearTrack year={g.gov.year} />}
-              {g.phase === 'campaign' && (
-                <button className="small" onClick={() => setHelp(true)}>
+                <button className="small" style={{ alignSelf: 'flex-start' }} onClick={() => setHelp(true)}>
                   Pomôcky
                 </button>
               )}
-              <Timer />
-            </div>
-          </header>
+            </Drawer>
+          )}
+          {phone && drawer === 'info' && (
+            <Drawer side="right" title="Chat a priebeh hry" onClose={() => setDrawer(null)}>
+              {g.phase === 'government' && <LastVote g={g} />}
+              {chatPanel}
+              <GameLog g={g} />
+            </Drawer>
+          )}
 
-          <aside className="gx-side">
-            <Players g={g} bots={bots} acting={acting} />
-            {me && (
-              <div className="panel goal">
-                <h3>Tvoja strana</h3>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={goalImage(me.combo)} alt="Cieľová karta" onClick={() => setZoom(goalImage(me.combo))} />
-              </div>
-            )}
-          </aside>
-
-          <section className="gx-main">
-            {g.phase === 'setup' && <Setup g={g} me={me} act={act} />}
-            {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} spot={queue.current} skipSpot={queue.skip} />}
-            {g.phase === 'coalition' && <Coalition g={g} me={me} act={act} />}
-            {g.phase === 'government' && <Government g={g} me={me} act={act} acting={acting} />}
-            {g.phase === 'ended' && <Ended g={g} onLobby={onLobby ?? null} />}
-          </section>
-
-          <aside className="gx-side">
-            {g.phase === 'campaign' && <RecentPlays g={g} />}
-            {g.phase === 'government' && <LastVote g={g} />}
-            <Chat
-              fill
-              chat={chat}
-              players={g.players}
-              send={sendChat}
-              disabled={g.phase === 'government' && g.gov?.step === 'voting' ? 'Počas hlasovania sa nediskutuje' : undefined}
-            />
-            <Log g={g} />
-          </aside>
-        </div>
-
-        {zoom && (
-          <Modal title="" onClose={() => setZoom(null)} wide>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={zoom} alt="" style={{ maxWidth: '100%', maxHeight: '75dvh', objectFit: 'contain', alignSelf: 'center', borderRadius: 12 }} />
-          </Modal>
-        )}
-        {help && (
-          <Modal title="Pomôcky" onClose={() => setHelp(false)}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/ui/pomocky.webp" alt="Pomôcky" style={{ maxWidth: '100%', maxHeight: '75dvh', objectFit: 'contain', alignSelf: 'center' }} />
-          </Modal>
-        )}
+          {zoom && (
+            <Modal title="" onClose={() => setZoom(null)} wide>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={zoom} alt="" style={{ maxWidth: '100%', maxHeight: '75dvh', objectFit: 'contain', alignSelf: 'center', borderRadius: 12 }} />
+            </Modal>
+          )}
+          {help && (
+            <Modal title="Pomôcky" onClose={() => setHelp(false)}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/ui/pomocky.webp" alt="Pomôcky" style={{ maxWidth: '100%', maxHeight: '75dvh', objectFit: 'contain', alignSelf: 'center' }} />
+            </Modal>
+          )}
+        </PhoneContext.Provider>
       </ZoomContext.Provider>
     </SecsContext.Provider>
+  );
+}
+
+function Drawer({ side, title, onClose, children }: { side: 'left' | 'right'; title: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="drawer-back" onClick={onClose}>
+      <aside className={`drawer ${side}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="drawer-head">
+          <h3>{title}</h3>
+          <button className="small" onClick={onClose}>
+            Zavrieť
+          </button>
+        </div>
+        <div className="drawer-body">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
+function IconPlayers() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="9" cy="7" r="3.2" />
+      <path d="M2.5 19c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6v1h-13z" />
+      <circle cx="17" cy="8" r="2.6" opacity=".75" />
+      <path d="M16.2 13.1c3 .2 5.3 2.3 5.3 5.4v1.5h-4.3v-1c0-2.3-.4-4.2-1-5.9z" opacity=".75" />
+    </svg>
+  );
+}
+
+function IconChat() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm3 6.2a1.3 1.3 0 1 0 0 .1zm5 0a1.3 1.3 0 1 0 0 .1zm5 0a1.3 1.3 0 1 0 0 .1z" />
+    </svg>
+  );
+}
+
+/** Phone: one compact chip per player; tap opens the full list. */
+function PlayerStrip({
+  g,
+  bots,
+  acting,
+  onOpen,
+}: {
+  g: PlayerView;
+  bots: Record<string, BotLevel>;
+  acting: Map<string, string>;
+  onOpen: () => void;
+}) {
+  const campaign = g.phase === 'campaign' || g.phase === 'setup';
+  return (
+    <button className="pstrip" onClick={onOpen} aria-label="Zobraziť hráčov">
+      {g.players.map((p) => {
+        const color = playerColor(g.players, p.id);
+        const count = campaign ? voters(g, p.id) : p.seats;
+        return (
+          <span
+            key={p.id}
+            className={`pchip${acting.has(p.id) ? ' acting' : ''}${p.id === g.me ? ' me' : ''}`}
+            style={{ '--pc': color } as React.CSSProperties}
+          >
+            <span className="pchip-top">
+              <Figure color={color} size={18} />
+              {count}
+              <span className="pchip-pts">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/ui/zeton_1.webp" width={12} height={12} alt="" />
+                {p.points}
+              </span>
+            </span>
+            <span className="pchip-name">
+              {p.id === g.me ? 'Ty' : p.name.split(' ')[0]}
+              {bots[p.id] && <span className="pchip-bot">bot</span>}
+            </span>
+          </span>
+        );
+      })}
+    </button>
   );
 }
 
@@ -314,24 +503,6 @@ function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotL
   );
 }
 
-function Log({ g }: { g: PlayerView }) {
-  return (
-    <div className="panel fill-panel" style={{ fontSize: 12, flexGrow: 0.7 }}>
-      <h3>Priebeh hry</h3>
-      <div className="scroll col" style={{ gap: 2, flex: '1 1 0' }}>
-        {g.log
-          .slice()
-          .reverse()
-          .map((l, i) => (
-            <div key={i} className="muted" style={{ color: i === 0 ? '#fff' : undefined }}>
-              {l.msg}
-            </div>
-          ))}
-      </div>
-    </div>
-  );
-}
-
 function PlayTitle({ g, lp }: { g: PlayerView; lp: LastPlay }) {
   const p = byId(g, lp.player);
   const c = lp.cardId ? CARD_BY_ID[lp.cardId] : null;
@@ -360,26 +531,61 @@ function PlayTitle({ g, lp }: { g: PlayerView; lp: LastPlay }) {
 /** Result lines without the ones the title already says. */
 const visibleResult = (lp: LastPlay) => lp.result.filter((r) => !r.includes(' opakuje aktivitu '));
 
-function RecentPlays({ g }: { g: PlayerView }) {
-  const plays = (g.campaign?.plays ?? []).slice().reverse().slice(0, 6);
+type LogItem = { key: string; play?: LastPlay; msg?: string };
+
+/** The game log, newest first, with campaign plays shown as a card and their results instead of plain lines. */
+function mergeLog(log: LogEntry[], plays: LastPlay[], players: PublicPlayer[]): LogItem[] {
+  const byAt = new Map<number, LastPlay[]>();
+  for (const lp of plays) if (lp.at !== undefined) byAt.set(lp.at, [...(byAt.get(lp.at) ?? []), lp]);
+  const used = new Set<number>();
+  const name = (id: string) => players.find((p) => p.id === id)?.name ?? '';
+  const isTitle = (lp: LastPlay, msg: string) =>
+    msg.startsWith(`${name(lp.player)} hrá `) || msg === `${name(lp.player)} odhadzuje kartu` || msg === `${name(lp.player)} nestihol ťah, karta odhodená`;
+  const out: LogItem[] = [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    const l = log[i]!;
+    const same = byAt.get(l.at);
+    if (same) {
+      const lp = [...same].reverse().find((x) => !used.has(x.id) && isTitle(x, l.msg));
+      if (lp) {
+        used.add(lp.id);
+        out.push({ key: `p${lp.id}`, play: lp });
+        continue;
+      }
+      if (same.some((x) => x.result.includes(l.msg))) continue;
+    }
+    out.push({ key: `l${i}`, msg: l.msg });
+  }
+  return out;
+}
+
+function GameLog({ g }: { g: PlayerView }) {
+  const plays = g.campaign?.plays;
+  const items = useMemo(() => mergeLog(g.log, plays ?? [], g.players), [g.log, plays, g.players]);
   return (
-    <div className="panel plays">
-      <h3>Posledné ťahy</h3>
-      <div className="scroll">
-        {!plays.length && <span className="muted" style={{ fontSize: 12 }}>Zatiaľ nikto nehral.</span>}
-        {plays.map((lp, i) => (
-          <div key={lp.id} className={`play${i === 0 ? ' newest' : ''}`} style={{ opacity: i === 0 ? 1 : 0.75 }}>
-            <CardView id={lp.cardId} />
-            <div className="col" style={{ gap: 2 }}>
-              <PlayTitle g={g} lp={lp} />
-              {visibleResult(lp).map((r, k) => (
-                <span key={k} className="result">
-                  {r}
-                </span>
-              ))}
+    <div className="panel fill-panel game-log">
+      <h3>Priebeh hry</h3>
+      <div className="scroll col" style={{ gap: 0, flex: '1 1 0' }}>
+        {!items.length && <span className="muted">Zatiaľ sa nič nestalo.</span>}
+        {items.map((it, i) =>
+          it.play ? (
+            <div key={it.key} className={`play${i === 0 ? ' newest' : ''}`}>
+              <CardView id={it.play.cardId} />
+              <div className="col" style={{ gap: 2 }}>
+                <PlayTitle g={g} lp={it.play} />
+                {visibleResult(it.play).map((r, k) => (
+                  <span key={k} className="result">
+                    {r}
+                  </span>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          ) : (
+            <div key={it.key} className={`log-line${i === 0 ? ' newest' : ''}`}>
+              {it.msg}
+            </div>
+          ),
+        )}
       </div>
     </div>
   );
@@ -689,22 +895,59 @@ function Campaign({
   }
 
   const spotColor = spot ? playerColor(g.players, spot.player) : '';
+  const phone = useContext(PhoneContext);
+  const board = (
+    <Board
+      g={g}
+      pickable={pickable}
+      selected={selected}
+      onCell={onCell}
+      mySpectrum={mySpec}
+      flash={spot ? { cells: spot.cells, color: spotColor } : null}
+    />
+  );
 
   return (
     <>
-      <div className={`board-wrap${spot ? ' spot-on' : ''}`}>
-        <Board
-          g={g}
-          pickable={pickable}
-          selected={selected}
-          onCell={onCell}
-          mySpectrum={mySpec}
-          flash={spot ? { cells: spot.cells, color: spotColor } : null}
-        />
-        {spot && <Spotlight g={g} lp={spot} onClick={skipSpot} />}
+      <div className="board-wrap">
+        {!phone && (
+          <div className="stage">
+            {spot ? (
+              <Spotlight g={g} lp={spot} onClick={skipSpot} />
+            ) : cellsMode && card ? (
+              <div className="spot-inner">
+                <CardView id={card.id} fill />
+                <div className="spot-text">
+                  <span>
+                    Hráš <strong>{card.name}</strong>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="stage-empty">Tu sa ukáže karta, ktorú zahrá súper.</div>
+            )}
+          </div>
+        )}
+        {board}
       </div>
 
       <div className="hand-row">
+        {phone && (
+          <div className="panel action-box">
+            <ActionPrompt
+              g={g}
+              me={me}
+              myTurn={myTurn}
+              myPending={myPending}
+              card={cellsMode ? card : null}
+              inputCard={kind === 'repeat' ? inputCard : null}
+              need={need}
+              chosen={(myPending?.type === 'removeOwn' ? prm.cells : inputs.cells)?.length ?? 0}
+              anyPlayable={anyPlayable}
+              onCancel={cancel}
+            />
+          </div>
+        )}
         <div className="hand">
           {(me?.hand ?? []).map((id) => (
             <CardView
@@ -718,20 +961,23 @@ function Campaign({
           ))}
           {!me && <span className="muted">Sleduješ hru ako divák.</span>}
         </div>
-        <div className="panel action-box">
-          <ActionPrompt
-            g={g}
-            me={me}
-            myTurn={myTurn}
-            myPending={myPending}
-            card={cellsMode ? card : null}
-            inputCard={kind === 'repeat' ? inputCard : null}
-            need={need}
-            chosen={(myPending?.type === 'removeOwn' ? prm.cells : inputs.cells)?.length ?? 0}
-            anyPlayable={anyPlayable}
-            onCancel={cancel}
-          />
-        </div>
+        {!phone && (
+          <div className="panel action-box">
+            <ActionPrompt
+              g={g}
+              me={me}
+              myTurn={myTurn}
+              myPending={myPending}
+              card={cellsMode ? card : null}
+              inputCard={kind === 'repeat' ? inputCard : null}
+              need={need}
+              chosen={(myPending?.type === 'removeOwn' ? prm.cells : inputs.cells)?.length ?? 0}
+              anyPlayable={anyPlayable}
+              onCancel={cancel}
+            />
+          </div>
+        )}
+        {phone && spot && <Spotlight g={g} lp={spot} onClick={skipSpot} banner />}
       </div>
 
       {myTurn && card && me && !cellsMode && (
@@ -764,21 +1010,25 @@ function Campaign({
   );
 }
 
-function Spotlight({ g, lp, onClick }: { g: PlayerView; lp: LastPlay; onClick: () => void }) {
+function Spotlight({ g, lp, onClick, banner }: { g: PlayerView; lp: LastPlay; onClick: () => void; banner?: boolean }) {
   const c = lp.cardId ? CARD_BY_ID[lp.cardId] : null;
   return (
-    <div className="spotlight" key={lp.id}>
-      <div className="spot-inner" onClick={onClick} title="Kliknutím zavrieš">
-        <CardView id={lp.cardId} fill zoom={false} />
-        <div className="spot-text">
-          <PlayTitle g={g} lp={lp} />
-          {c && c.kind === 'activity' && <span className="muted" style={{ fontSize: '0.85em' }}>{c.text}</span>}
-          {visibleResult(lp).map((r, k) => (
-            <span key={k} style={{ fontSize: '0.9em' }}>
-              • {r}
-            </span>
-          ))}
-        </div>
+    <div
+      className={banner ? 'spot-banner' : 'spot-inner'}
+      key={lp.id}
+      onClick={onClick}
+      title="Kliknutím zavrieš"
+      style={{ '--pc': playerColor(g.players, lp.player) } as React.CSSProperties}
+    >
+      <CardView id={lp.cardId} fill zoom={false} />
+      <div className="spot-text">
+        <PlayTitle g={g} lp={lp} />
+        {c && c.kind === 'activity' && <span className="muted" style={{ fontSize: '0.85em' }}>{c.text}</span>}
+        {visibleResult(lp).map((r, k) => (
+          <span key={k} style={{ fontSize: '0.9em' }}>
+            • {r}
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -1129,7 +1379,7 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
           </span>
           <ProposalVotes g={g} />
           <span>Súhlasíš?</span>
-          <div className="row">
+          <div className="vote-cards">
             <VoteCard yes onClick={() => act({ type: 'voteProposal', accept: true })} />
             <VoteCard yes={false} onClick={() => act({ type: 'voteProposal', accept: false })} />
           </div>
@@ -1200,16 +1450,27 @@ function ProposeDialog({ g, me, need, act }: { g: PlayerView; me: PublicPlayer; 
 
 function VoteCard({ yes, onClick }: { yes: boolean; onClick: () => void }) {
   return (
-    <div className="selectable" onClick={onClick}>
+    <button className="vote-card selectable" onClick={onClick} aria-label={yes ? 'Áno' : 'Nie'}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} width={150} alt={yes ? 'Áno' : 'Nie'} style={{ display: 'block', borderRadius: 10 }} />
-    </div>
+      <img src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} width={283} height={400} alt="" />
+    </button>
   );
 }
 
 // ---------------------------------------------------------------------------
 // Government
 // ---------------------------------------------------------------------------
+
+/** Promise value badge takes the colour of the promise's direction (red, green, blue, yellow, grey). */
+const valueColor = (cardId: string) => {
+  const deck = CARD_BY_ID[cardId]?.deck;
+  return deck ? DIR_COLOR[ORIENTATIONS[deck].dir] : '#fff';
+};
+const lightDir = (cardId: string) => {
+  const deck = CARD_BY_ID[cardId]?.deck;
+  const dir = deck ? ORIENTATIONS[deck].dir : null;
+  return dir === 'P' || dir === 'CE' || dir === 'US';
+};
 
 function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | null; act: Act; acting: Map<string, string> }) {
   const gov = g.gov!;
@@ -1221,6 +1482,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
   const myRequests = me && committees ? gov.requests.filter((r) => gov.promises[r.cardId]?.owner === me.id) : [];
   const rejected = (cardId: string) => !!me && (gov.rejected ?? []).some((r) => r.from === me.id && r.cardId === cardId);
 
+  const phone = useContext(PhoneContext);
   // Promises hit by this year's critics (highlighted until the next committees).
   const hits = gov.briefing && gov.briefing.year === gov.year && !committees ? gov.briefing.removals : [];
 
@@ -1253,7 +1515,10 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                     {owner.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>PREMIÉR</span>}
                     {owner.role && <span className="badge">{owner.role === 'coalition' ? 'KOALÍCIA' : 'OPOZÍCIA'}</span>}
                   </span>
-                  <span className="muted">{owner.seats} poslancov</span>
+                  <span className="muted">
+                    {owner.seats} poslancov
+                    {phone && ` · ${owner.points} b.`}
+                  </span>
                 </div>
                 <div className="gov-cards">
                   {list.map((pr) => {
@@ -1266,10 +1531,16 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                     const hit = hits.filter((h) => h.cardId === pr.cardId);
                     return (
                       <div key={pr.cardId} className={`gov-slot${hit.length ? ' hit' : ''}`}>
-                        <span className="value-badge" title={`Hodnota sľubu: ${value} (toľko poslancov treba na hlasovanie)`}>
-                          {value}
-                        </span>
-                        <CardView id={pr.cardId} fill dim={pr.done}>
+                        <div className="slot-card">
+                          <span
+                            className="value-badge"
+                            title={`Hodnota sľubu: ${value} (toľko poslancov treba na hlasovanie)`}
+                            style={{ '--vc': valueColor(pr.cardId) } as React.CSSProperties}
+                            data-light={lightDir(pr.cardId) ? '' : undefined}
+                          >
+                            {value}
+                          </span>
+                          <CardView id={pr.cardId} fill dim={pr.done}>
                           {pr.done ? (
                             <span className="badge">SPLNENÝ</span>
                           ) : (
@@ -1284,7 +1555,8 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                               ))}
                             </>
                           )}
-                        </CardView>
+                          </CardView>
+                        </div>
                         {hit.length > 0 && (
                           <span className="badge hit-badge" title={hit.map((h) => `${byId(g, h.by).name} odstránil poslanca hráča ${byId(g, h.target).name}`).join(', ')}>
                             {hit.some((h) => h.blocked) ? 'ZABLOKOVANÝ' : `−${hit.length} poslanec`}
@@ -1447,7 +1719,7 @@ function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | nu
         ) : (
           <span />
         )}
-        <span className="muted" style={{ fontSize: 12 }}>
+        <span className="muted strip-hint" style={{ fontSize: 12 }}>
           + pridá poslanca, − ho vráti. Na cudzí sľub so súhlasom majiteľa.
         </span>
         {me && (
@@ -1633,11 +1905,11 @@ function VoteDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; ac
             )}
           </span>
           <span className="muted">Hlasovali: {gov.voted.map((v) => byId(g, v).name).join(', ') || '—'}</span>
-          <div className="row">
-            <VoteCard yes onClick={() => act({ type: 'vote', yes: true })} />
-            <VoteCard yes={false} onClick={() => act({ type: 'vote', yes: false })} />
-          </div>
         </div>
+      </div>
+      <div className="vote-cards">
+        <VoteCard yes onClick={() => act({ type: 'vote', yes: true })} />
+        <VoteCard yes={false} onClick={() => act({ type: 'vote', yes: false })} />
       </div>
     </Modal>
   );
