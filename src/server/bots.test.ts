@@ -51,16 +51,16 @@ describe('AI players', () => {
     await addBot(host.code, host.playerId, host.token, 'hard');
     await addBot(host.code, host.playerId, host.token, 'easy');
     let v = await getView(host.code, host.playerId, host.token);
-    expect(v.lobby.players.map((p) => [p.name, p.bot ?? null])).toEqual([
-      ['Roman', null],
-      ['Bot Adela', 'hard'],
-      ['Bot Boris', 'easy'],
-    ]);
+    expect(v.lobby.players.map((p) => p.bot ?? null)).toEqual([null, 'hard', 'easy']);
+    // Bots get fictional full names: first name and surname, all different.
+    const botNames = v.lobby.players.slice(1).map((p) => p.name);
+    for (const n of botNames) expect(n).toMatch(/^\S+ \S+$/);
+    expect(new Set(botNames.flatMap((n) => n.split(' '))).size).toBe(4);
     await expect(addBot(host.code, 'x', 'y', 'hard')).rejects.toThrow('zakladateľ');
     await expect(addBot(host.code, host.playerId, host.token, 'expert')).rejects.toThrow('úroveň');
     await removeBot(host.code, host.playerId, host.token, v.lobby.players[1]!.id);
     v = await getView(host.code, host.playerId, host.token);
-    expect(v.lobby.players.map((p) => p.name)).toEqual(['Roman', 'Bot Boris']);
+    expect(v.lobby.players.map((p) => p.name)).toEqual(['Roman', botNames[1]]);
   });
 
   it('plays a whole game without an OpenAI key (heuristics only)', async () => {
@@ -135,7 +135,7 @@ describe('AI players', () => {
     let row = await load(host.code);
     expect(row.chat.map((m) => [m.name, m.bot])).toEqual([
       ['Človek', false],
-      ['Bot Adela', true],
+      [row.lobby.players[1]!.name, true],
     ]);
     await runBots(host.code, llm, 10_000);
     expect(log).toHaveLength(1); // already answered
