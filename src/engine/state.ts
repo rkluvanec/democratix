@@ -88,6 +88,8 @@ export interface LastPlay {
   cells: number[];
   /** What happened (log lines after the play itself). */
   result: string[];
+  /** Time of the play (same as its log lines), to merge plays into the game log. */
+  at?: number;
 }
 
 export interface CampaignState {

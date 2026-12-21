@@ -628,6 +628,7 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
       repeated,
       cells: changed,
       result,
+      at: now,
     });
     if (checkCampaignEnd(s, now)) return;
     if (cs.pending) {
@@ -643,7 +644,7 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
     p.hand.splice(i, 1);
     p.discard.push(a.cardId);
     log(s, now, `${p.name} odhadzuje kartu`);
-    recordPlay(s, { id: ++s.seq, player: p.id, cardId: null, kind: 'discard', cells: [], result: [] });
+    recordPlay(s, { id: ++s.seq, player: p.id, cardId: null, kind: 'discard', cells: [], result: [], at: now });
     return finishTurn(s, now);
   }
   fail('Neplatná akcia v kampani');
@@ -673,7 +674,7 @@ function campaignTimeout(s: GameState, now: number) {
   p.hand.splice(p.hand.indexOf(id), 1);
   p.discard.push(id);
   log(s, now, `${p.name} nestihol ťah, karta odhodená`);
-  recordPlay(s, { id: ++s.seq, player: p.id, cardId: null, kind: 'timeout', cells: [], result: [] });
+  recordPlay(s, { id: ++s.seq, player: p.id, cardId: null, kind: 'timeout', cells: [], result: [], at: now });
   finishTurn(s, now);
 }
 
