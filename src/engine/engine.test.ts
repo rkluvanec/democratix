@@ -113,6 +113,30 @@ describe('campaign', () => {
     } else expect(lp.cardId).toBeNull();
     expect(viewFor(g, 'p1').campaign!.plays).toEqual([lp]);
   });
+  it('draws one card at the end of every turn, whatever the hand size', () => {
+    const g = structuredClone(createGame(players(4), { seed: 11 }));
+    const ci = g.campaign!.current;
+    const cur = g.players[ci]!;
+    cur.hand.push(...cur.deck.splice(0, 2));
+    const deck = cur.deck.length;
+    // Timeout: one card is discarded, one is drawn.
+    const g2 = tick(g, g.deadline!);
+    expect(g2.players[ci]!.hand).toHaveLength(6);
+    expect(g2.players[ci]!.deck).toHaveLength(deck - 1);
+  });
+  it('a player with an empty hand only draws and the turn passes on', () => {
+    const g = structuredClone(createGame(players(4), { seed: 11 }));
+    const ci = g.campaign!.current;
+    const ni = (ci + 1) % 4;
+    const next = g.players[ni]!;
+    next.discard.push(...next.hand);
+    next.hand = [];
+    const deck = next.deck.length;
+    const g2 = tick(g, g.deadline!);
+    expect(g2.players[ni]!.hand).toHaveLength(1);
+    expect(g2.players[ni]!.deck).toHaveLength(deck - 1);
+    expect(g2.campaign!.current).toBe((ci + 2) % 4);
+  });
   it('ends exactly at 15 voters', () => {
     for (let seed = 1; seed < 30; seed++) {
       const g = playOut(createGame(players(3 + (seed % 3)), { seed }), seed);
@@ -251,6 +275,23 @@ describe('briefing', () => {
   it('lone antikampaň scores own poslanci', () => {
     const { gained } = briefing({ p2: ['antikampan', 3] });
     expect(gained.p2).toBe(3);
+  });
+  it('stays revealed before the caucus and reports a blocked promise', () => {
+    const { s } = briefing({ p3: ['kritika', 3] });
+    expect(s.gov!.step).toBe('briefing');
+    const s2 = act(s, 'p3', { type: 'criticize', cardId: 'socialisti-7', target: 'p0' });
+    const blocked = (CARD_BY_ID['socialisti-7']!.value ?? 1) === 1;
+    expect(s2.gov!.step).toBe('briefing');
+    expect(s2.gov!.briefing!.removals).toEqual([{ by: 'p3', target: 'p0', cardId: 'socialisti-7', blocked }]);
+    const s3 = tick(s2, s2.deadline!);
+    expect(s3.gov!.step).not.toBe('briefing');
+    expect(s3.gov!.agenda).not.toContain('socialisti-7');
+  });
+  it('a lone antikampaň is also shown before the caucus', () => {
+    const { s } = briefing({ p2: ['antikampan', 3] });
+    expect(s.gov!.step).toBe('briefing');
+    expect(s.gov!.briefing!.points).toEqual({ p2: 3 });
+    expect(s.deadline).toBe(10_000);
   });
 });
 

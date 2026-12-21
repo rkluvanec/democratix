@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } from '@/engine/cards';
 import type { Action, PlayParams } from '@/engine/engine';
@@ -20,6 +21,8 @@ interface Props {
   bots: Record<string, BotLevel>;
   sendChat: ((text: string) => Promise<boolean>) | null;
   spectator?: boolean;
+  /** Ended game: return the room to its lobby (null for spectators). */
+  onLobby?: (() => Promise<void>) | null;
 }
 
 const PHASE_NAME: Record<string, string> = {
@@ -125,7 +128,7 @@ function statusText(g: PlayerView): string {
 // Screen
 // ---------------------------------------------------------------------------
 
-export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator }: Props) {
+export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onLobby }: Props) {
   const me = g.players.find((p) => p.id === g.me) ?? null;
   const secs = useCountdown(g.deadline, clockOffset);
   const [zoom, setZoom] = useState<string | null>(null);
@@ -179,7 +182,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator }: P
             {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} spot={queue.current} skipSpot={queue.skip} />}
             {g.phase === 'coalition' && <Coalition g={g} me={me} act={act} />}
             {g.phase === 'government' && <Government g={g} me={me} act={act} acting={acting} />}
-            {g.phase === 'ended' && <Ended g={g} />}
+            {g.phase === 'ended' && <Ended g={g} onLobby={onLobby ?? null} />}
           </section>
 
           <aside className="gx-side">
@@ -685,7 +688,7 @@ function Campaign({
 
   return (
     <>
-      <div className="board-wrap">
+      <div className={`board-wrap${spot ? ' spot-on' : ''}`}>
         <Board
           g={g}
           pickable={pickable}
@@ -760,7 +763,7 @@ function Campaign({
 function Spotlight({ g, lp, onClick }: { g: PlayerView; lp: LastPlay; onClick: () => void }) {
   const c = lp.cardId ? CARD_BY_ID[lp.cardId] : null;
   return (
-    <div className="spotlight">
+    <div className="spotlight" key={lp.id}>
       <div className="spot-inner" onClick={onClick} title="Kliknutím zavrieš">
         <CardView id={lp.cardId} fill zoom={false} />
         <div className="spot-text">
@@ -843,14 +846,29 @@ function ActionPrompt({
         {me.restrict.noPromise && <span style={{ color: '#ffb4b4' }}>Tento ťah nesmieš hrať sľub.</span>}
         {me.restrict.onlyPromise && <span style={{ color: '#ffb4b4' }}>Tento ťah smieš hrať iba sľub.</span>}
         {me.restrict.noDraw && <span style={{ color: '#ffb4b4' }}>Po ťahu si nepotiahneš kartu.</span>}
+        <DeckInfo me={me} />
       </>
     );
   const cur = g.players[cs.current]!;
   return (
-    <span className="muted">
-      Na ťahu je <strong style={{ color: playerColor(g.players, cur.id) }}>{cur.name}</strong>. Jeho zahrané karty uvidíš na plániku aj v
-      prehľade ťahov.
+    <>
+      <span className="muted">
+        Na ťahu je <strong style={{ color: playerColor(g.players, cur.id) }}>{cur.name}</strong>. Jeho zahrané karty uvidíš vedľa plánika
+        aj v prehľade ťahov.
+      </span>
+      {me && <DeckInfo me={me} />}
+    </>
+  );
+}
+
+/** Cards left to draw; one is drawn at the end of every turn while any are left. */
+function DeckInfo({ me }: { me: PublicPlayer }) {
+  return me.deckCount > 0 ? (
+    <span className="muted" style={{ fontSize: 12 }}>
+      V balíčku {me.deckCount} {plural(me.deckCount, 'karta', 'karty', 'kariet')} · na konci ťahu ťaháš 1
     </span>
+  ) : (
+    <span style={{ fontSize: 12, color: '#ffb4b4' }}>Balíček je prázdny, už neťaháš.</span>
   );
 }
 
@@ -1193,11 +1211,18 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
   const myRequests = me && committees ? gov.requests.filter((r) => gov.promises[r.cardId]?.owner === me.id) : [];
   const rejected = (cardId: string) => !!me && (gov.rejected ?? []).some((r) => r.from === me.id && r.cardId === cardId);
 
+  // Promises hit by this year's critics (highlighted until the next committees).
+  const hits = gov.briefing && gov.briefing.year === gov.year && !committees ? gov.briefing.removals : [];
+
   return (
     <>
-      <div className="panel strip">
-        <GovStrip g={g} me={me} act={act} myIdle={myIdle} />
-      </div>
+      {gov.step === 'briefing' ? (
+        <BriefingStage g={g} />
+      ) : (
+        <div className="panel strip">
+          <GovStrip g={g} me={me} act={act} myIdle={myIdle} />
+        </div>
+      )}
 
       <div className="gov-rows">
         {g.players
@@ -1228,8 +1253,9 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                     const myPending = me ? pending.some((r) => r.from === me.id) : false;
                     const value = CARD_BY_ID[pr.cardId]?.value ?? 1;
                     const refused = rejected(pr.cardId);
+                    const hit = hits.filter((h) => h.cardId === pr.cardId);
                     return (
-                      <div key={pr.cardId} className="gov-slot">
+                      <div key={pr.cardId} className={`gov-slot${hit.length ? ' hit' : ''}`}>
                         <CardView id={pr.cardId} fill dim={pr.done}>
                           {pr.done ? (
                             <span className="badge">SPLNENÝ</span>
@@ -1246,6 +1272,11 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                             </>
                           )}
                         </CardView>
+                        {hit.length > 0 && (
+                          <span className="badge hit-badge" title={hit.map((h) => `${byId(g, h.by).name} odstránil poslanca hráča ${byId(g, h.target).name}`).join(', ')}>
+                            {hit.some((h) => h.blocked) ? 'ZABLOKOVANÝ' : `−${hit.length} poslanec`}
+                          </span>
+                        )}
                         {!pr.done && (
                           <div className="slot-ctl">
                             <span title="Poslanci na sľube / potrebných">
@@ -1322,6 +1353,70 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
   );
 }
 
+/** How the revealed opposition cards were scored (rules from the booklet). */
+function briefingRule(k: number, a: number): string {
+  if (a === 0 && k === 1) return 'Osamotená kritika nezískava body, iba odstráni 1 poslanca zo sľubu.';
+  if (a === 0) return 'Kritici sa zhodli: každý získa bod za svojho poslanca na karte a odstráni 1 poslanca zo sľubu.';
+  if (a === 1 && k === 0) return 'Antikampaň bez súpera: bod za každého vlastného poslanca na karte.';
+  if (a === 1) return 'Antikampaň podrazila kritiku: body za poslancov na oboch kartách. Kritik iba odstraňuje poslanca.';
+  if (k === 0) return 'Antikampane sa navzájom zrušili: nikto nezískava body.';
+  return 'Antikampane získavajú body iba za poslancov kritiky. Kritik iba odstraňuje poslanca.';
+}
+
+function BriefingStage({ g }: { g: PlayerView }) {
+  const gov = g.gov!;
+  const revealed = Object.entries(gov.revealed ?? {});
+  const br = gov.briefing && gov.briefing.year === gov.year ? gov.briefing : null;
+  const k = revealed.filter(([, o]) => o.card === 'kritika').length;
+  return (
+    <div className="panel briefing-stage">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h3 style={{ margin: 0 }}>Tlačový brífing · rok {gov.year}</h3>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {briefingRule(k, revealed.length - k)}
+        </span>
+      </div>
+      <div className="brief-items">
+        {revealed.map(([pid, o]) => {
+          const pts = br?.points[pid] ?? 0;
+          const removals = br?.removals.filter((r) => r.by === pid) ?? [];
+          const choosing = gov.pendingRemovals.includes(pid);
+          return (
+            <div key={pid} className="brief-item" style={{ '--pc': playerColor(g.players, pid) } as React.CSSProperties}>
+              <CardView src={`/ui/${o.card}.webp`} fill>
+                {Array.from({ length: o.count }, (_, i) => (
+                  <Figure key={i} color={playerColor(g.players, pid)} size="30%" />
+                ))}
+              </CardView>
+              <div className="col" style={{ gap: 4, minWidth: 0 }}>
+                <PlayerChip p={byId(g, pid)} players={g.players} me={g.me} />
+                <span>
+                  <strong>{o.card === 'kritika' ? 'Konštruktívna kritika' : 'Antikampaň'}</strong> · {o.count} posl.
+                </span>
+                <strong className={pts ? 'gain' : 'muted'}>{pts ? `+${pts} b.` : 'bez bodov'}</strong>
+                {choosing && <span className="muted">Vyberá, koho poslanca odstráni…</span>}
+                {removals.map((r, i) => (
+                  <span key={i} className="removal">
+                    <CardView id={r.cardId} width={40} />
+                    <span>
+                      Odstraňuje poslanca hráča <strong>{byId(g, r.target).name}</strong> zo sľubu{' '}
+                      <strong>{CARD_BY_ID[r.cardId]?.name}</strong>
+                      {r.blocked && <span className="badge hit-badge">ZABLOKOVANÝ</span>}
+                    </span>
+                  </span>
+                ))}
+                {o.card === 'kritika' && !choosing && !removals.length && br && (
+                  <span className="muted">Nikoho neodstraňuje.</span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | null; act: Act; myIdle: number }) {
   const gov = g.gov!;
   const live = g.players.filter((p) => !p.eliminated);
@@ -1357,27 +1452,6 @@ function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | nu
         )}
       </>
     );
-  if (gov.step === 'briefing') {
-    const revealed = Object.entries(gov.revealed ?? {});
-    return (
-      <>
-        <span className="row">
-          <strong>Odhalené opozičné aktivity:</strong>
-          {!revealed.length && <span className="muted">Opozícia tento rok nehrala žiadnu aktivitu.</span>}
-          {revealed.map(([pid, o]) => (
-            <span key={pid} className="row" style={{ gap: 4 }}>
-              <CardView src={`/ui/${o.card}.webp`} width={36} />
-              <PlayerChip p={byId(g, pid)} players={g.players} me={g.me} />
-              <span className="muted">
-                {o.card === 'kritika' ? 'kritika' : 'antikampaň'}, {o.count} posl.
-              </span>
-            </span>
-          ))}
-        </span>
-        {gov.pendingRemovals.length > 0 && <span className="muted">Kritici vyberajú, koho poslanca odstránia…</span>}
-      </>
-    );
-  }
   if (gov.step === 'caucus') {
     const premier = live.find((p) => p.premier);
     return (
@@ -1556,8 +1630,9 @@ function VoteDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; ac
   );
 }
 
-function Ended({ g }: { g: PlayerView }) {
+function Ended({ g, onLobby }: { g: PlayerView; onLobby: (() => Promise<void>) | null }) {
   const sorted = g.players.slice().sort((a, b) => b.points - a.points);
+  const [busy, setBusy] = useState(false);
   return (
     <div className="panel center-panel" style={{ justifyContent: 'center', alignItems: 'center' }}>
       <h2>Výsledné poradie</h2>
@@ -1567,6 +1642,24 @@ function Ended({ g }: { g: PlayerView }) {
           {g.winners.includes(p.id) && <span className="badge">VÍŤAZ</span>}
         </div>
       ))}
+      <div className="row" style={{ marginTop: 16 }}>
+        {onLobby && (
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await onLobby();
+              setBusy(false);
+            }}
+          >
+            Späť do lobby (rovnakí hráči)
+          </button>
+        )}
+        <Link className="button" href="/">
+          Hlavná stránka
+        </Link>
+      </div>
     </div>
   );
 }

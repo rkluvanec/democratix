@@ -10,7 +10,7 @@ import { useGame } from '@/client/useGame';
 export default function GamePage({ params }: { params: Promise<{ code: string }> }) {
   const { code: raw } = use(params);
   const code = raw.toUpperCase();
-  const { session, setSession, view, error, setError, act, sendChat, clockOffset } = useGame(code);
+  const { session, setSession, view, error, setError, act, sendChat, backToLobby, clockOffset } = useGame(code);
   const [name, setName] = useState('');
   const [level, setLevel] = useState<BotLevel>('medium');
   // Errors are shown as a toast; hide it after a while.
@@ -139,6 +139,7 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
         chat={view.chat}
         bots={Object.fromEntries(view.lobby.players.filter((p) => p.bot).map((p) => [p.id, p.bot!]))}
         sendChat={joined ? sendChat : null}
+        onLobby={joined ? backToLobby : null}
       />
     </main>
   );

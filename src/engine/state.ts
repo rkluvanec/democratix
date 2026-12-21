@@ -5,6 +5,8 @@ export const FIGURES_PER_PLAYER = 8;
 export const HAND_SIZE = 4;
 export const YEARS = 4;
 export const COALITION_ROUNDS = 2;
+/** How long the revealed press briefing stays on screen before the caucus. */
+export const BRIEFING_REVEAL_MS = 10_000;
 
 export interface Timers {
   setupChoice: number;
@@ -148,6 +150,16 @@ export interface GovState {
   votes: Record<string, boolean>;
   /** Result of the last resolved vote (votes are public once revealed). */
   lastVote?: { cardId: string; owner: string; passed: boolean; yesSeats: number; votes: Record<string, boolean> } | null;
+  /** Outcome of this year's press briefing (shown while revealed and afterwards). */
+  briefing?: BriefingResult | null;
+}
+
+export interface BriefingResult {
+  year: number;
+  /** Points each opposition player got from their card. */
+  points: Record<string, number>;
+  /** Poslanci removed by critics; blocked = the promise lost its majority for the vote. */
+  removals: { by: string; target: string; cardId: string; blocked: boolean }[];
 }
 
 export type Phase = 'setup' | 'campaign' | 'coalition' | 'government' | 'ended';
