@@ -7,12 +7,25 @@ export interface Session {
   token: string;
 }
 
+export type BotLevel = 'easy' | 'medium' | 'hard';
+export const BOT_LEVEL_NAME: Record<BotLevel, string> = { easy: 'Ľahký', medium: 'Stredný', hard: 'Ťažký' };
+
+export interface ChatMessage {
+  id: number;
+  at: number;
+  from: string | null;
+  name: string;
+  bot: boolean;
+  text: string;
+}
+
 export interface ClientView {
   code: string;
   version: number;
-  lobby: { host: string; players: { id: string; name: string }[] };
+  lobby: { host: string; players: { id: string; name: string; bot?: BotLevel }[] };
   me: string | null;
   game: PlayerView | null;
+  chat: ChatMessage[];
   serverTime: number;
 }
 
@@ -52,6 +65,12 @@ export const api = {
     call<ClientView>(`/api/games/${code}?p=${encodeURIComponent(s?.playerId ?? '')}`, { token: s?.token }),
   start: (s: Session) =>
     call(`/api/games/${s.code}/start`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId }) }),
+  addBot: (s: Session, level: BotLevel) =>
+    call(`/api/games/${s.code}/bots`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId, level }) }),
+  removeBot: (s: Session, botId: string) =>
+    call(`/api/games/${s.code}/bots`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId, remove: botId }) }),
+  chat: (s: Session, text: string) =>
+    call(`/api/games/${s.code}/chat`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId, text }) }),
   act: (s: Session, action: Action) =>
     call(`/api/games/${s.code}/action`, {
       method: 'POST',

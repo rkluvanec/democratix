@@ -310,24 +310,30 @@ export class StrategyBot {
       }
     }
     if (s.players[cs.current]!.id !== me) return null;
-    let best: Action | null = null;
-    let bestV = -Infinity;
+    return this.campaignOptions(s, me, 1)[0]!.action;
+  }
+
+  /** Scored plays for the player on turn, best first (deduplicated). Discard only when nothing is playable. */
+  campaignOptions(s: GameState, me: string, k = 5): { action: Action; score: number }[] {
+    const p = pl(s, me);
+    const out: { action: Action; score: number; key: string }[] = [];
     for (const id of new Set(p.hand)) {
       if (!canPlay(s, p, id)) continue;
       for (const prm of this.params(s, p, id)) {
         const a: Action = { type: 'play', cardId: id, ...prm };
         const next = legal({ ...s, log: [] }, me, a);
         if (!next) continue;
-        const v = this.evaluate(next, me) + this.rand() * 0.01;
-        if (v > bestV) {
-          bestV = v;
-          best = a;
-        }
+        const key = JSON.stringify(a);
+        if (out.some((o) => o.key === key)) continue;
+        out.push({ action: a, score: this.evaluate(next, me) + this.rand() * 0.01, key });
       }
     }
-    if (best) return best;
-    const worst = p.hand.slice().sort((a, b) => this.cardValue(a) - this.cardValue(b))[0]!;
-    return { type: 'discard', cardId: worst };
+    if (out.length) return out.sort((a, b) => b.score - a.score).slice(0, k).map(({ action, score }) => ({ action, score }));
+    return p.hand
+      .slice()
+      .sort((a, b) => this.cardValue(a) - this.cardValue(b))
+      .slice(0, k)
+      .map((cardId, i) => ({ action: { type: 'discard', cardId } as Action, score: -i }));
   }
 
   // ------------------------------------------------------------ coalition
@@ -383,6 +389,28 @@ export class StrategyBot {
     const best = this.bestCoalition(s, p);
     if (!best) return { type: 'skipProposal' };
     return { type: 'propose', members: best.members, premier: me };
+  }
+
+  /** Ranked coalition proposals for me (best first), plus skipping. */
+  coalitionOptions(s: GameState, me: string, k = 3): { action: Action; score: number }[] {
+    const p = pl(s, me);
+    const others = activeP(s).filter((x) => x.id !== me);
+    const all: { action: Action; score: number }[] = [];
+    for (let mask = 0; mask < 1 << others.length; mask++) {
+      const members = [me, ...others.filter((_, i) => mask & (1 << i)).map((x) => x.id)];
+      const seats = members.reduce((acc, m) => acc + pl(s, m).seats, 0);
+      if (seats < majority(s)) continue;
+      all.push({ action: { type: 'propose', members, premier: me }, score: this.coalitionScore(s, p, members) });
+    }
+    all.sort((a, b) => b.score - a.score);
+    const top = all.slice(0, k);
+    const skip = { action: { type: 'skipProposal' } as Action, score: this.prefersOpposition(s, p) ? Infinity : -Infinity };
+    return skip.score > 0 ? [skip, ...top] : [...top, skip];
+  }
+
+  /** Heuristic vote on the promise currently being voted. */
+  recommendVote(s: GameState, me: string): boolean {
+    return this.vote(s, pl(s, me));
   }
 
   private bestCoalition(s: GameState, p: PlayerState): { members: string[]; score: number } | null {

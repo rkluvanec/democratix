@@ -1,0 +1,350 @@
+// AI players: heuristic strategy bots, optionally steered by an LLM (OpenAI) that picks among
+// the heuristic's candidate moves, chats in the room and keeps its own notes between decisions.
+import 'server-only';
+import { describeAction, describeState } from '@/engine/describe';
+import { CARD_BY_ID } from '@/engine/cards';
+import { apply, GameError, idle, tick, type Action } from '@/engine/engine';
+import type { GameState } from '@/engine/state';
+import { STYLES, StrategyBot, goalDelta, type Style } from '@/engine/strategy';
+import { callLlm, llmEnabled, type LlmCall } from './llm';
+import { load, mutate, pushChat } from './rows';
+import { store, type BotLevel, type BotMemory, type ChatMessage, type GameRow } from './store';
+
+export const LEVEL_NAME: Record<BotLevel, string> = { easy: 'Ľahký', medium: 'Stredný', hard: 'Ťažký' };
+const STYLE_FOR: Record<BotLevel, Style> = { easy: STYLES.easy!, medium: STYLES.builder!, hard: STYLES.expert! };
+const BOT_NAMES = ['Adela', 'Boris', 'Cecília', 'Dušan', 'Ema', 'Fero', 'Gabika', 'Hugo', 'Ivana', 'Jano'];
+
+const LOCK_MS = 75_000;
+const BUDGET_MS = 50_000;
+const CHAT_COOLDOWN_MS = 12_000;
+const MAX_SPOKE = 60;
+const maxCalls = () => Number(process.env.DX_BOT_MAX_CALLS ?? 400);
+const modelFor = (level: BotLevel) =>
+  level === 'hard' ? (process.env.OPENAI_MODEL_HARD ?? 'gpt-6.1-terra') : (process.env.OPENAI_MODEL ?? 'gpt-6-luna');
+
+export const isBotLevel = (x: unknown): x is BotLevel => x === 'easy' || x === 'medium' || x === 'hard';
+
+export function botName(taken: string[]): string {
+  const lower = taken.map((t) => t.toLowerCase());
+  const free = BOT_NAMES.find((n) => !lower.includes(`bot ${n}`.toLowerCase()));
+  return `Bot ${free ?? BOT_NAMES[0]}`;
+}
+
+export const newMemory = (): BotMemory => ({ notes: '', history: [], chatSeen: 0, lastSpokeAt: 0, spoke: 0, calls: 0 });
+
+const shortName = (name: string) => name.replace(/^Bot\s+/i, '');
+
+// ---------------------------------------------------------------------------
+// Prompts
+// ---------------------------------------------------------------------------
+
+const RULES = `Hráš online verziu spoločenskej hry Democratix (3 až 5 hráčov). Vyhráva hráč s najviac politickými bodmi po 4 rokoch vlády.
+1) Predvolebná kampaň: hráči sa striedajú. Na ťahu musíš zahrať kartu (odhodiť smieš, len ak nič nejde zahrať), potom ťaháš. Sľuby (hodnota 1 až 3) sa vyložia pred hráča a niektoré dajú voličov. Aktivity presviedčajú voličov iných hráčov v tvojom spektre, odstraňujú voličov, blokujú, berú karty a podobne. Kampaň končí 15. voličom na pláne. Každý volič = 1 poslanec = 1 bod.
+2) Voľby a koalícia: poradie podľa poslancov (pri remíze vyhráva menej sľubov). Hráči po rade navrhujú koalíciu s väčšinou poslancov a premiéra. Navrhnutí musia všetci súhlasiť. Najviac 2 kolá, potom koalíciu vytvoria najsilnejšie strany. Kto nie je v koalícii, je v opozícii.
+3) Vláda, 4 roky. Každý rok: Výbory: poslanci idú na sľuby (od jedného hráča najviac +1 poslanec na sľub za rok, spolu najviac hodnota sľubu; na cudzí sľub iba so súhlasom majiteľa). Opozícia môže dať poslancov na Konštruktívnu kritiku alebo Antikampaň. Brífing: ak kritiku hrajú aspoň 2 a nikto antikampaň, kritici získajú bod za každého svojho poslanca na karte. Antikampaň získa body za poslancov kritikov, a ak je jediná antikampaň, aj za vlastných. Každý kritik smie odstrániť 1 cudzieho poslanca zo sľubu. Grémium: premiér určí poradie hlasovania. Hlasovanie: sľub prejde väčšinou poslancov. Majiteľ získa hodnota × počet vlastných poslancov na sľube. Kto hlasoval ÁNO za cudzí splnený sľub, získa jeho hodnotu, ak je smer sľubu v jeho cieli, a stratí ju pri opačnom smere. Po hlasovaní sa poslanci vracajú majiteľom. Počas hlasovania sa nediskutuje.`;
+
+const INSIGHTS = `Poznatky zo simulácií: volič je cenný (1 bod hneď a poslanec na 4 roky). Sľub hodnoty 3 dá plných 9 bodov iba s 3 vlastnými poslancami počas 3 rokov. Jediný opozičný hráč s antikampaňou získa každý rok toľko bodov, koľko má poslancov. Viac antikampaní sa navzájom vynuluje, kritika sa oplatí len po dohode s ostatnou opozíciou. Hlas ÁNO za cudzí sľub prospieva aj jeho majiteľovi.`;
+
+const PERSONA: Record<BotLevel, string> = {
+  easy: 'Si začiatočník: priateľský, trochu nešikovný. V chate píšeš krátko a milo.',
+  medium:
+    'Si bot strednej úrovne. Hráš rozumne a férovo a dohody dodržiavaš. Ak si nie si istý, vyber odporúčanie výpočtu (možnosť 0).',
+  hard: 'Si bot najvyššej úrovne a hráš na víťazstvo. Aktívne vyjednávaš v chate: koalície, výmeny hlasov, pomoc na sľuboch, koordinácia opozície. Smieš blafovať aj porušiť dohodu, keď ti to prinesie víťazstvo, ale počítaj s tým, že si to ostatní zapamätajú. Odporúčanie výpočtu (možnosť 0) je dobré východisko; odchýľ sa, keď máš dôvod (dohoda, blaf, zastavenie lídra).',
+};
+
+const CHAT_RULES = `Píš po slovensky ako hráč pri stole, najviac 2 krátke vety. Pole "say" nechaj prázdne, ak nemáš čo dôležité povedať; nekomentuj každý ťah. Neprezrádzaj karty v ruke. Že si bot, nezatajuješ. Pole "notes" je tvoj súkromný zápisník: prepíš ho celý, stručne (najviac 1000 znakov): plán, taktika, dohody a komu veriť.`;
+
+function instructions(level: BotLevel) {
+  return [RULES, level === 'easy' ? '' : INSIGHTS, PERSONA[level], CHAT_RULES].filter(Boolean).join('\n\n');
+}
+
+const DECISION_SCHEMA = {
+  type: 'object',
+  properties: {
+    choice: { type: 'integer', description: 'Číslo vybranej možnosti' },
+    say: { type: 'string', description: 'Verejná správa do chatu alebo prázdny reťazec' },
+    notes: { type: 'string', description: 'Prepísaný súkromný zápisník' },
+  },
+  required: ['choice', 'say', 'notes'],
+  additionalProperties: false,
+};
+const CHAT_SCHEMA = {
+  type: 'object',
+  properties: {
+    say: { type: 'string', description: 'Verejná správa do chatu alebo prázdny reťazec' },
+    notes: { type: 'string', description: 'Prepísaný súkromný zápisník' },
+  },
+  required: ['say', 'notes'],
+  additionalProperties: false,
+};
+
+function chatLines(chat: ChatMessage[]) {
+  const last = chat.slice(-20);
+  return last.length ? last.map((m) => `${m.name}${m.bot ? ' [bot]' : ''}: ${m.text}`).join('\n') : '(zatiaľ nič)';
+}
+
+function promptInput(row: GameRow, s: GameState, pid: string, question: string, options: Action[] | null) {
+  const mem = row.bots[pid] ?? newMemory();
+  const botIds = row.lobby.players.filter((p) => p.bot).map((p) => p.id);
+  const parts = [
+    `STAV HRY\n${describeState(s, pid, { botIds })}`,
+    `TVOJ ZÁPISNÍK\n${mem.notes || '(prázdny)'}`,
+    `TVOJE POSLEDNÉ ROZHODNUTIA\n${mem.history.map((h) => `- ${h}`).join('\n') || '(žiadne)'}`,
+    `CHAT (najnovšie dole)\n${chatLines(row.chat)}`,
+    `ÚLOHA\n${question}`,
+  ];
+  if (options)
+    parts.push(
+      `MOŽNOSTI\n${options.map((a, i) => `${i}) ${describeAction(s, pid, a)}${i === 0 ? ' [odporúčanie výpočtu]' : ''}`).join('\n')}\nDo "choice" daj číslo možnosti.`,
+    );
+  return parts.join('\n\n');
+}
+
+// ---------------------------------------------------------------------------
+// Tasks
+// ---------------------------------------------------------------------------
+
+interface Task {
+  pid: string;
+  level: BotLevel;
+  /** Heuristic action (fallback); null for a chat-only task. */
+  heur: Action | null;
+  options: Action[] | null;
+  question: string;
+  /** Mark that the bot was asked about helping this year. */
+  helpYear?: number;
+}
+
+const flip = (a: Action): Action =>
+  a.type === 'vote'
+    ? { ...a, yes: !a.yes }
+    : a.type === 'voteProposal'
+      ? { ...a, accept: !a.accept }
+      : a.type === 'respond'
+        ? { ...a, accept: !a.accept }
+        : a.type === 'setOpposition' && a.card
+          ? { ...a, card: a.card === 'kritika' ? 'antikampan' : 'kritika' }
+          : a;
+
+function legal(s: GameState, pid: string, a: Action) {
+  try {
+    apply(s, pid, a, s.deadline ?? 0);
+    return true;
+  } catch (e) {
+    if (e instanceof GameError) return false;
+    throw e;
+  }
+}
+
+function cardLabel(s: GameState, cardId: string) {
+  const pr = s.gov?.promises[cardId];
+  const owner = s.players.find((p) => p.id === pr?.owner)?.name ?? '?';
+  return `„${CARD_BY_ID[cardId]?.name ?? cardId}“ hráča ${owner}`;
+}
+
+/** What the LLM is asked for this heuristic action (null = play the heuristic action directly). */
+function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur: Action, bot: StrategyBot) {
+  const mem = row.bots[pid] ?? newMemory();
+  switch (heur.type) {
+    case 'play':
+    case 'discard': {
+      const opts = bot.campaignOptions(s, pid, 5).map((o) => o.action);
+      return opts.length > 1 ? { options: opts, question: 'Si na ťahu v kampani. Ktorú kartu zahráš?' } : null;
+    }
+    case 'propose':
+    case 'skipProposal':
+      return {
+        options: bot.coalitionOptions(s, pid, 3).map((o) => o.action),
+        question: 'Si na rade s návrhom koalície. Koalícia potrebuje väčšinu poslancov a súhlas všetkých navrhnutých.',
+      };
+    case 'voteProposal':
+      return { options: [heur, flip(heur)], question: 'Hlasuj o navrhnutej koalícii. Prejde, iba ak súhlasia všetci jej členovia.' };
+    case 'vote': {
+      const g = s.gov!;
+      const cardId = g.agenda[g.voteIdx]!;
+      return { options: [heur, flip(heur)], question: `Parlament hlasuje o sľube ${cardLabel(s, cardId)}. Ako hlasuješ?` };
+    }
+    case 'setOpposition':
+      return heur.card
+        ? { options: [heur, flip(heur)], question: 'Si v opozícii. Ktorú opozičnú aktivitu tento rok zahráš (lícom dolu)?' }
+        : null;
+    case 'respond': {
+      const req = s.gov!.requests.find((r) => r.id === heur.requestId)!;
+      const from = s.players.find((p) => p.id === req.from)?.name ?? '?';
+      return {
+        options: [heur, flip(heur)],
+        question: `Hráč ${from} chce poslať poslanca na tvoj sľub ${cardLabel(s, req.cardId)}. Prijmeš ho? (Tvoje body = hodnota × tvoji poslanci na sľube.)`,
+      };
+    }
+    case 'ready': {
+      const g = s.gov!;
+      if (mem.helpYear === g.year || idle(s, pid) <= 0) return null;
+      const me = s.players.find((p) => p.id === pid)!;
+      const helps = Object.values(g.promises)
+        .filter((pr) => pr.owner !== pid && !pr.done)
+        .sort((a, b) => goalDelta(me, b.cardId) - goalDelta(me, a.cardId))
+        .map((pr): Action => ({ type: 'place', cardId: pr.cardId }))
+        .filter((a) => legal(s, pid, a));
+      if (!helps.length) return null;
+      return {
+        options: [heur, ...helps.slice(0, 6)],
+        question: 'Výbory: máš voľných poslancov. Skončíš, alebo pošleš poslanca na cudzí sľub (napríklad podľa dohody)? Majiteľ ho musí prijať.',
+        helpYear: g.year,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+function mentions(text: string, name: string) {
+  return text.toLowerCase().includes(shortName(name).toLowerCase());
+}
+
+/** One task per bot that has something to do right now. */
+function tasks(row: GameRow, now: number): Task[] {
+  const s = row.state;
+  if (!s || s.phase === 'ended') return [];
+  const out: Task[] = [];
+  const llm = llmEnabled() && Object.values(row.bots).reduce((a, m) => a + m.calls, 0) < maxCalls();
+  for (const lp of row.lobby.players) {
+    if (!lp.bot) continue;
+    const p = s.players.find((x) => x.id === lp.id);
+    if (!p || p.eliminated) continue;
+    const level = lp.bot;
+    const bot = new StrategyBot(STYLE_FOR[level]);
+    const heur = bot.act(s, p.id);
+    if (heur) {
+      const d = llm && level !== 'easy' ? decision(row, s, p.id, level, heur, bot) : null;
+      out.push({ pid: p.id, level, heur, options: d?.options ?? null, question: d?.question ?? '', helpYear: d?.helpYear });
+      continue;
+    }
+    // Chat replies.
+    const mem = row.bots[p.id] ?? newMemory();
+    if (!llm || mem.spoke >= MAX_SPOKE || now - mem.lastSpokeAt < CHAT_COOLDOWN_MS) continue;
+    if (s.phase === 'government' && s.gov?.step === 'voting') continue;
+    const unseen = row.chat.filter((m) => m.id > mem.chatSeen && m.from !== p.id);
+    const relevant = unseen.filter((m) => (m.bot || level === 'easy' ? mentions(m.text, lp.name) : true));
+    if (!relevant.length) continue;
+    out.push({
+      pid: p.id,
+      level,
+      heur: null,
+      options: null,
+      question: 'V chate sú nové správy. Chceš niečo odpovedať alebo navrhnúť? Ak nie, nechaj "say" prázdne.',
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Runner
+// ---------------------------------------------------------------------------
+
+interface Outcome {
+  task: Task;
+  action: Action | null;
+  say: string;
+  notes: string | null;
+  called: boolean;
+  chatSeen: number;
+}
+
+async function think(row: GameRow, task: Task, llm: LlmCall, now: number): Promise<Outcome> {
+  const s = row.state!;
+  const chatSeen = row.chat.at(-1)?.id ?? 0;
+  const base: Outcome = { task, action: task.heur, say: '', notes: null, called: false, chatSeen };
+  const chatOnly = task.heur === null;
+  if (!chatOnly && !task.options) return base;
+  const left = (s.deadline ?? now + 30_000) - now;
+  const isVote = task.heur?.type === 'vote';
+  const timeoutMs = chatOnly ? 15_000 : Math.max(2_000, Math.min(isVote ? 7_000 : 25_000, left - 2_500));
+  const res = await llm({
+    model: modelFor(task.level),
+    instructions: instructions(task.level),
+    input: promptInput(row, s, task.pid, task.question, task.options),
+    schemaName: chatOnly ? 'democratix_chat' : 'democratix_decision',
+    schema: chatOnly ? CHAT_SCHEMA : DECISION_SCHEMA,
+    timeoutMs,
+  });
+  if (!res) return { ...base, called: true };
+  const say = typeof res.say === 'string' ? res.say.trim().slice(0, 280) : '';
+  const notes = typeof res.notes === 'string' ? res.notes.slice(0, 1500) : null;
+  let action = task.heur;
+  if (task.options && typeof res.choice === 'number') action = task.options[res.choice] ?? task.heur;
+  return { task, action, say, notes, called: true, chatSeen };
+}
+
+/** Writes one bot outcome; tries the chosen action, then the heuristic one. */
+async function commit(code: string, o: Outcome) {
+  await mutate(code, (r) => {
+    if (!r.state) return null;
+    const t = Date.now();
+    const lp = r.lobby.players.find((p) => p.id === o.task.pid)!;
+    let s = tick(r.state, t);
+    let done: Action | null = null;
+    let label = '';
+    for (const a of [o.action, o.task.heur]) {
+      if (!a || done) continue;
+      try {
+        const before = s;
+        s = apply(s, o.task.pid, a, t);
+        done = a;
+        label = describeAction(before, o.task.pid, a);
+      } catch (e) {
+        if (!(e instanceof GameError)) throw e;
+      }
+    }
+    const mem = (r.bots[o.task.pid] ??= newMemory());
+    const speak = o.say && !(s.phase === 'government' && s.gov?.step === 'voting');
+    if (!done && !o.called && !speak && s === r.state) return null;
+    r.state = s;
+    if (o.called) mem.calls++;
+    if (o.notes !== null) mem.notes = o.notes;
+    mem.chatSeen = Math.max(mem.chatSeen, o.chatSeen);
+    if (o.task.helpYear) mem.helpYear = o.task.helpYear;
+    if (done && o.task.options) {
+      mem.history.push(label);
+      if (mem.history.length > 12) mem.history.splice(0, mem.history.length - 12);
+    }
+    if (speak) {
+      pushChat(r, { from: lp.id, name: lp.name, bot: true, text: o.say }, t);
+      mem.lastSpokeAt = t;
+      mem.spoke++;
+    }
+    return r;
+  });
+}
+
+/** Applies an expired deadline, if any. */
+async function tickRow(code: string): Promise<GameRow> {
+  const now = Date.now();
+  return mutate(code, (r) => {
+    if (!r.state || r.state.deadline === null || now < r.state.deadline) return null;
+    r.state = tick(r.state, now);
+    return r;
+  });
+}
+
+const hasBots = (row: GameRow) => row.lobby.players.some((p) => p.bot);
+
+/** Lets AI players act until nobody has anything to do (or the time budget runs out). */
+export async function runBots(code: string, llm: LlmCall = callLlm, budgetMs = BUDGET_MS) {
+  let row = await load(code);
+  if (!row.state || row.state.phase === 'ended' || !hasBots(row)) return;
+  const t0 = Date.now();
+  if (!(await store().lockBots(row.code, t0 + LOCK_MS, t0))) return;
+  try {
+    for (let i = 0; i < 400 && Date.now() - t0 < budgetMs; i++) {
+      row = await tickRow(row.code);
+      const ts = tasks(row, Date.now());
+      if (!ts.length) break;
+      const now = Date.now();
+      const outcomes = await Promise.all(ts.map((t) => think(row, t, llm, now)));
+      for (const o of outcomes) await commit(row.code, o);
+    }
+  } finally {
+    await store().unlockBots(row.code);
+  }
+}
+

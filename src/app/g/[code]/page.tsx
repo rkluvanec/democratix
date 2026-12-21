@@ -2,15 +2,17 @@
 
 import Link from 'next/link';
 import { use, useState } from 'react';
-import { api, saveSession } from '@/client/api';
+import { api, saveSession, BOT_LEVEL_NAME, type BotLevel } from '@/client/api';
+import { BotBadge, Chat } from '@/client/Chat';
 import { Game } from '@/client/Game';
 import { useGame } from '@/client/useGame';
 
 export default function GamePage({ params }: { params: Promise<{ code: string }> }) {
   const { code: raw } = use(params);
   const code = raw.toUpperCase();
-  const { session, setSession, view, error, setError, act, clockOffset } = useGame(code);
+  const { session, setSession, view, error, setError, act, sendChat, clockOffset } = useGame(code);
   const [name, setName] = useState('');
+  const [level, setLevel] = useState<BotLevel>('medium');
 
   if (!view) {
     return (
@@ -45,12 +47,35 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
         <div className="panel col">
           <h3>Hráči ({n}/5)</h3>
           {view.lobby.players.map((p) => (
-            <div key={p.id}>
-              {p.name}
-              {p.id === view.lobby.host && <span className="muted"> · zakladateľ</span>}
-              {p.id === view.me && <span className="muted"> · ty</span>}
+            <div key={p.id} className="row" style={{ justifyContent: 'space-between' }}>
+              <span className="row" style={{ gap: 6 }}>
+                {p.name}
+                {p.bot && <BotBadge level={BOT_LEVEL_NAME[p.bot]} />}
+                {p.id === view.lobby.host && <span className="muted">· zakladateľ</span>}
+                {p.id === view.me && <span className="muted">· ty</span>}
+              </span>
+              {isHost && session && p.bot && (
+                <button
+                  style={{ padding: '2px 10px', fontSize: 12 }}
+                  onClick={() => api.removeBot(session, p.id).catch((e) => setError((e as Error).message))}
+                >
+                  Odobrať
+                </button>
+              )}
             </div>
           ))}
+          {isHost && session && n < 5 && (
+            <div className="row" style={{ marginTop: 6 }}>
+              <select value={level} onChange={(e) => setLevel(e.target.value as BotLevel)}>
+                {(Object.keys(BOT_LEVEL_NAME) as BotLevel[]).map((l) => (
+                  <option key={l} value={l}>
+                    {BOT_LEVEL_NAME[l]}
+                  </option>
+                ))}
+              </select>
+              <button onClick={() => api.addBot(session, level).catch((e) => setError((e as Error).message))}>Pridať bota</button>
+            </div>
+          )}
         </div>
         {!joined && (
           <div className="row">
@@ -88,6 +113,7 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
           </button>
         )}
         {joined && !isHost && <span className="muted">Čakáme, kým zakladateľ spustí hru…</span>}
+        <Chat chat={view.chat} players={view.lobby.players} send={joined ? sendChat : null} />
       </main>
     );
   }
@@ -100,7 +126,14 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
         </div>
       )}
       {!joined && <div className="panel" style={{ margin: 12 }}>Sleduješ hru ako divák.</div>}
-      <Game g={view.game!} act={act} clockOffset={clockOffset} />
+      <Game
+        g={view.game!}
+        act={act}
+        clockOffset={clockOffset}
+        chat={view.chat}
+        bots={Object.fromEntries(view.lobby.players.filter((p) => p.bot).map((p) => [p.id, p.bot!]))}
+        sendChat={joined ? sendChat : null}
+      />
     </main>
   );
 }

@@ -1,0 +1,119 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrategyBot, STYLES } from '@/engine/strategy';
+import { runBots } from './bots';
+import { act, addBot, createLobby, getView, postChat, removeBot, startGame } from './games';
+import type { LlmCall, LlmRequest } from './llm';
+import { load } from './rows';
+
+/** Fake LLM: sometimes picks the second option, sometimes talks, always rewrites its notes. */
+function fakeLlm(log: LlmRequest[]): LlmCall {
+  let n = 0;
+  return async (req) => {
+    log.push(req);
+    n++;
+    const say = n % 4 === 0 ? `Správa ${n}` : '';
+    if (req.schemaName === 'democratix_chat') return { say, notes: `poznámky ${n}` };
+    return { choice: n % 3 === 0 ? 1 : 0, say, notes: `poznámky ${n}` };
+  };
+}
+
+async function playWithHuman(code: string, hid: string, token: string, llm: LlmCall) {
+  const human = new StrategyBot(STYLES.builder!);
+  for (let i = 0; i < 3000; i++) {
+    await runBots(code, llm, 10_000);
+    const row = await load(code);
+    const s = row.state!;
+    if (s.phase === 'ended') return row;
+    if (i % 25 === 0 && !(s.phase === 'government' && s.gov?.step === 'voting'))
+      await postChat(code, hid, token, `Ahoj ${i}, kto ide do koalície?`).catch(() => {});
+    const a = human.act(s, hid);
+    if (a) {
+      await act(code, hid, token, a);
+      continue;
+    }
+    vi.setSystemTime((s.deadline ?? Date.now()) + 1);
+  }
+  throw new Error('game did not end');
+}
+
+describe('AI players', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(1_800_000_000_000);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env.OPENAI_API_KEY;
+  });
+
+  it('host adds and removes bots in the lobby', async () => {
+    const host = await createLobby('Roman');
+    await addBot(host.code, host.playerId, host.token, 'hard');
+    await addBot(host.code, host.playerId, host.token, 'easy');
+    let v = await getView(host.code, host.playerId, host.token);
+    expect(v.lobby.players.map((p) => [p.name, p.bot ?? null])).toEqual([
+      ['Roman', null],
+      ['Bot Adela', 'hard'],
+      ['Bot Boris', 'easy'],
+    ]);
+    await expect(addBot(host.code, 'x', 'y', 'hard')).rejects.toThrow('zakladateľ');
+    await expect(addBot(host.code, host.playerId, host.token, 'expert')).rejects.toThrow('úroveň');
+    await removeBot(host.code, host.playerId, host.token, v.lobby.players[1]!.id);
+    v = await getView(host.code, host.playerId, host.token);
+    expect(v.lobby.players.map((p) => p.name)).toEqual(['Roman', 'Bot Boris']);
+  });
+
+  it('plays a whole game without an OpenAI key (heuristics only)', async () => {
+    const host = await createLobby('Človek');
+    for (const lvl of ['easy', 'medium', 'hard'] as const) await addBot(host.code, host.playerId, host.token, lvl);
+    await startGame(host.code, host.playerId, host.token);
+    const calls: LlmRequest[] = [];
+    const row = await playWithHuman(host.code, host.playerId, host.token, fakeLlm(calls));
+    expect(row.state!.phase).toBe('ended');
+    expect(calls).toHaveLength(0);
+    expect(row.chat.every((m) => !m.bot)).toBe(true);
+  });
+
+  it('lets the LLM pick moves, chat and keep notes', async () => {
+    process.env.OPENAI_API_KEY = 'test';
+    const host = await createLobby('Človek');
+    for (const lvl of ['medium', 'hard'] as const) await addBot(host.code, host.playerId, host.token, lvl);
+    await startGame(host.code, host.playerId, host.token);
+    const calls: LlmRequest[] = [];
+    const row = await playWithHuman(host.code, host.playerId, host.token, fakeLlm(calls));
+    expect(row.state!.phase).toBe('ended');
+    expect(calls.length).toBeGreaterThan(10);
+    expect(calls.some((c) => c.model === 'gpt-6.1-terra')).toBe(true);
+    expect(calls.some((c) => c.model === 'gpt-6-luna')).toBe(true);
+    expect(calls.some((c) => c.schemaName === 'democratix_chat')).toBe(true);
+    // Prompts carry the rules, the state, the options and the bot's memory.
+    const campaign = calls.find((c) => c.input.includes('Si na ťahu v kampani'))!;
+    expect(campaign.input).toContain('MOŽNOSTI');
+    expect(campaign.input).toContain('Tvoja ruka');
+    expect(calls.find((c) => c.model === 'gpt-6.1-terra')!.instructions).toContain('blafovať');
+    expect(calls.find((c) => c.model === 'gpt-6-luna')!.instructions).toContain('dohody dodržiavaš');
+    expect(row.chat.some((m) => m.bot)).toBe(true);
+    for (const mem of Object.values(row.bots)) {
+      expect(mem.calls).toBeGreaterThan(0);
+      expect(mem.notes).toMatch(/^poznámky/);
+      expect(mem.history.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('falls back to the heuristic move when the LLM fails', async () => {
+    process.env.OPENAI_API_KEY = 'test';
+    const host = await createLobby('Človek');
+    for (const lvl of ['hard', 'hard'] as const) await addBot(host.code, host.playerId, host.token, lvl);
+    await startGame(host.code, host.playerId, host.token);
+    const row = await playWithHuman(host.code, host.playerId, host.token, async () => null);
+    expect(row.state!.phase).toBe('ended');
+  });
+
+  it('blocks chat during voting', async () => {
+    const host = await createLobby('Človek');
+    await postChat(host.code, host.playerId, host.token, 'ahoj');
+    await expect(postChat(host.code, host.playerId, host.token, '   ')).rejects.toThrow('Prázdna');
+    const v = await getView(host.code, host.playerId, host.token);
+    expect(v.chat.map((m) => m.text)).toEqual(['ahoj']);
+  });
+});

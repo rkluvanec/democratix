@@ -3,9 +3,39 @@ import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '@/engine/state';
 
+export type BotLevel = 'easy' | 'medium' | 'hard';
+
 export interface LobbyPlayer {
   id: string;
   name: string;
+  /** Set for AI players. */
+  bot?: BotLevel;
+}
+
+export interface ChatMessage {
+  id: number;
+  at: number;
+  /** Player id, or null for system messages. */
+  from: string | null;
+  name: string;
+  bot: boolean;
+  text: string;
+}
+
+/** What an AI player remembers between decisions. */
+export interface BotMemory {
+  /** Scratchpad the bot rewrites itself: plan, deals, trust. */
+  notes: string;
+  /** Last decisions (short labels). */
+  history: string[];
+  /** Highest chat message id the bot has read. */
+  chatSeen: number;
+  lastSpokeAt: number;
+  spoke: number;
+  /** LLM calls made in this game. */
+  calls: number;
+  /** Government year in which the bot was last asked about helping others. */
+  helpYear?: number;
 }
 export interface Lobby {
   host: string;
@@ -18,6 +48,8 @@ export interface GameRow {
   /** playerId -> sha256(token) */
   tokens: Record<string, string>;
   state: GameState | null;
+  chat: ChatMessage[];
+  bots: Record<string, BotMemory>;
 }
 
 export interface Store {
@@ -25,13 +57,33 @@ export interface Store {
   create(row: GameRow): Promise<boolean>;
   /** Optimistic write: succeeds only if stored version === row.version - 1. */
   update(row: GameRow): Promise<boolean>;
+  /** Exclusive lease for running AI players of a game (epoch ms). */
+  lockBots(code: string, until: number, now: number): Promise<boolean>;
+  unlockBots(code: string): Promise<void>;
+}
+
+/** Fill fields missing in rows created before they existed. */
+export function normalize(row: GameRow | null): GameRow | null {
+  if (!row) return null;
+  row.chat ??= [];
+  row.bots ??= {};
+  return row;
 }
 
 class MemoryStore implements Store {
   rows = new Map<string, GameRow>();
+  locks = new Map<string, number>();
   async get(code: string) {
     const r = this.rows.get(code);
-    return r ? structuredClone(r) : null;
+    return normalize(r ? structuredClone(r) : null);
+  }
+  async lockBots(code: string, until: number, now: number) {
+    if ((this.locks.get(code) ?? 0) > now) return false;
+    this.locks.set(code, until);
+    return true;
+  }
+  async unlockBots(code: string) {
+    this.locks.delete(code);
   }
   async create(row: GameRow) {
     if (this.rows.has(row.code)) return false;
@@ -49,9 +101,27 @@ class MemoryStore implements Store {
 class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
   async get(code: string) {
-    const { data, error } = await this.db.from('dx_games').select('code,version,lobby,tokens,state').eq('code', code).maybeSingle();
+    const { data, error } = await this.db
+      .from('dx_games')
+      .select('code,version,lobby,tokens,state,chat,bots')
+      .eq('code', code)
+      .maybeSingle();
     if (error) throw error;
-    return (data as GameRow | null) ?? null;
+    return normalize((data as GameRow | null) ?? null);
+  }
+  async lockBots(code: string, until: number, now: number) {
+    const { data, error } = await this.db
+      .from('dx_games')
+      .update({ bot_lock: until })
+      .eq('code', code)
+      .or(`bot_lock.is.null,bot_lock.lt.${now}`)
+      .select('code');
+    if (error) throw error;
+    return !!data?.length;
+  }
+  async unlockBots(code: string) {
+    const { error } = await this.db.from('dx_games').update({ bot_lock: null }).eq('code', code);
+    if (error) console.error('unlock failed', error);
   }
   async create(row: GameRow) {
     const { error } = await this.db.from('dx_games').insert(row);
@@ -65,7 +135,15 @@ class SupabaseStore implements Store {
   async update(row: GameRow) {
     const { data, error } = await this.db
       .from('dx_games')
-      .update({ version: row.version, lobby: row.lobby, tokens: row.tokens, state: row.state, updated_at: new Date().toISOString() })
+      .update({
+        version: row.version,
+        lobby: row.lobby,
+        tokens: row.tokens,
+        state: row.state,
+        chat: row.chat,
+        bots: row.bots,
+        updated_at: new Date().toISOString(),
+      })
       .eq('code', row.code)
       .eq('version', row.version - 1)
       .select('code');
