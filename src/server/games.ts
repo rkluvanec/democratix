@@ -5,6 +5,7 @@ import { apply, createGame, GameError, tick, type Action } from '@/engine/engine
 import { viewFor, type PlayerView } from '@/engine/view';
 import { botName, isBotLevel, newMemory } from './bots';
 import { ApiError, load, mutate, pushChat } from './rows';
+import { cleanText, sameDigest, validPlayerId } from './security';
 import { pingKey, store, type ChatMessage, type GameRow } from './store';
 
 export { ApiError };
@@ -15,7 +16,7 @@ const newId = () => randomBytes(8).toString('hex');
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 
 function cleanName(name: unknown): string {
-  const n = String(name ?? '').trim().slice(0, 24);
+  const n = cleanText(name, 24);
   if (!n) throw new ApiError('Zadaj meno');
   return n;
 }
@@ -47,8 +48,9 @@ export async function createLobby(name: unknown): Promise<Session> {
 }
 
 function auth(row: GameRow, playerId: unknown, token: unknown): string | null {
-  if (typeof playerId !== 'string' || typeof token !== 'string') return null;
-  return row.tokens[playerId] === hash(token) ? playerId : null;
+  if (!validPlayerId(playerId) || typeof token !== 'string' || token.length > 64) return null;
+  if (!Object.hasOwn(row.tokens, playerId)) return null;
+  return sameDigest(row.tokens[playerId], hash(token)) ? playerId : null;
 }
 
 export async function joinLobby(code: string, name: unknown): Promise<Session> {
@@ -97,7 +99,7 @@ export async function removePlayer(code: string, playerId: unknown, token: unkno
 export const removeBot = removePlayer;
 
 export async function postChat(code: string, playerId: unknown, token: unknown, text: unknown) {
-  const t = String(text ?? '').trim().slice(0, 300);
+  const t = cleanText(text, 300);
   if (!t) throw new ApiError('Prázdna správa');
   await mutate(code, (r) => {
     const me = auth(r, playerId, token);

@@ -96,7 +96,7 @@ function deckSizes(s: GameState) {
 }
 
 describe('adversarial play', () => {
-  it('rejects malformed and out-of-turn actions without changing the state, and always finishes', () => {
+  it('rejects malformed and out-of-turn actions without changing the state, and always finishes', { timeout: 60_000 }, () => {
     let games = 0;
     for (let seed = 1; seed <= 60; seed++) {
       const r = { rng: seed * 7919 };

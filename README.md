@@ -50,8 +50,15 @@ npm run typecheck
 - Ak OpenAI neodpovie včas (hlasovanie ~7 s, inak max. 25 s), odohrá sa ťah heuristiky.
 - Boti bežia na serveri po každej požiadavke (`after()`), jedna inštancia naraz vďaka zámku `dx_games.bot_lock`.
 - Chat je v každej roomke (aj v lobby), počas hlasovania je vypnutý.
-- Premenné: `OPENAI_API_KEY`, voliteľne `OPENAI_MODEL` (predvolene gpt-6-luna), `OPENAI_MODEL_HARD` (gpt-6.1-terra), `OPENAI_REASONING_EFFORT`, `DX_BOT_MAX_CALLS` (400).
+- Premenné: `OPENAI_API_KEY`, voliteľne `OPENAI_MODEL` (predvolene gpt-6-luna), `OPENAI_MODEL_HARD` (gpt-6.1-terra), `OPENAI_REASONING_EFFORT`, `DX_BOT_MAX_CALLS` (400 na hru), `DX_LLM_DAILY_CAP` (3000 volaní za deň spolu).
 - Databáza: migrácia `supabase/migrations/002_bots_chat.sql`.
+
+## Bezpečnosť
+- Stránky majú CSP s nonce na každú požiadavku (`src/proxy.ts`), ostatné hlavičky (zákaz rámcov, nosniff, HSTS…) sú v `next.config.ts`.
+- API prijíma iba JSON objekty do 16 KB s `content-type: application/json`; kód hry musí mať tvar `[A-HJ-NP-Z2-9]{5}`, inak 404 bez prístupu do databázy.
+- Mená a chat: bez riadiacich a neviditeľných znakov (bidi, zero-width), meno max. 24 znakov, správa 300.
+- Limity na adresu (HMAC IP, nie IP): založenie hry 20/h, pripojenie 30/10 min, neexistujúce kódy 60/10 min, lobby 120/10 min (`dx_hit` v migrácii `003_security.sql`). Ak funkcia chýba, limity sa vypnú (fail open) a server to zaloguje.
+- Verejný kľúč Supabase nemá na `dx_games` žiadne práva a na `dx_game_pings` iba čítanie.
 
 ## Architektúra
 - Server je autoritatívny: celý stav hry je v tabuľke `dx_games` (iba service role), klient dostáva len svoj pohľad (`viewFor`).
