@@ -32,6 +32,7 @@ import {
   type PromiseState,
   type Timers,
 } from './state';
+import { plural, poslanci, volicov } from './text';
 
 export class GameError extends Error {}
 const fail = (msg: string): never => {
@@ -460,7 +461,7 @@ function applyEffects(s: GameState, p: PlayerState, c: CardDef, prm: PlayParams,
         const t = pickTarget(s, p, e.op, prm.target);
         const count = Math.min(e.n, voterCount(s, t.id));
         cs.pending = { type: 'removeOwn', player: t.id, count };
-        log(s, now, `${t.name} musí odstrániť ${count} voličov`);
+        log(s, now, `${t.name} musí odstrániť ${volicov(count)}`);
         break;
       }
       case 'discardFromHand': {
@@ -588,11 +589,11 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
         const cells = [...new Set(a.cells)];
         if (cells.length !== pend.count || cells.some((c) => s.board[c] !== p.id)) fail(`Vyber ${pend.count} svojich voličov`);
         for (const c of cells) removeVoterAt(s, c);
-        log(s, now, `${p.name} odstraňuje ${cells.length} voličov`);
+        log(s, now, `${p.name} odstraňuje ${volicov(cells.length)}`);
         const lp = cs.plays?.at(-1);
         if (lp) {
           lp.cells.push(...cells);
-          lp.result.push(`${p.name} odstraňuje ${cells.length} voličov`);
+          lp.result.push(`${p.name} odstraňuje ${volicov(cells.length)}`);
         }
         cs.pending = null;
         return finishTurn(s, now);
@@ -619,7 +620,7 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
     const changed = s.board.flatMap((o, k) => (o !== before[k] ? [k] : []));
     const gained = changed.filter((k) => s.board[k] === p.id && before[k] === null).length;
     const result = s.log.slice(s.log.lastIndexOf(mark) + 1).map((l) => l.msg);
-    if (gained) result.unshift(`${p.name} získava ${gained} ${gained === 1 ? 'voliča' : 'voličov'}`);
+    if (gained) result.unshift(`${p.name} získava ${volicov(gained)}`);
     recordPlay(s, {
       id: ++s.seq,
       player: p.id,
@@ -699,7 +700,7 @@ function startElections(s: GameState, now: number) {
     if (p.seats === 0) {
       p.eliminated = true;
       log(s, now, `${p.name} nezískava žiadneho poslanca a vypadáva z hry`);
-    } else log(s, now, `${p.name}: ${p.seats} poslancov`);
+    } else log(s, now, `${p.name}: ${poslanci(p.seats)}`);
     p.hand = [];
     p.deck = [];
     p.discard = [];
@@ -985,7 +986,7 @@ function startCaucus(s: GameState, now: number) {
   g.agenda = Object.values(g.promises)
     .filter((pr) => !pr.done && staffTotal(pr) >= value(pr.cardId))
     .map((pr) => pr.cardId);
-  log(s, now, `Rok ${g.year}: poslanecké grémium (${g.agenda.length} sľubov na hlasovanie)`);
+  log(s, now, `Rok ${g.year}: poslanecké grémium (${g.agenda.length} ${plural(g.agenda.length, 'sľub', 'sľuby', 'sľubov')} na hlasovanie)`);
   if (g.agenda.length === 0) return endYear(s, now);
   s.deadline = now + s.timers.caucus;
 }

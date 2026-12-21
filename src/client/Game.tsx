@@ -6,6 +6,7 @@ import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } fro
 import type { Action, PlayParams } from '@/engine/engine';
 import { ORIENTATIONS, comboName, spectrum, type Combo } from '@/engine/orientations';
 import type { LastPlay, LogEntry, VoteOutcome } from '@/engine/state';
+import { plural, poslanci } from '@/engine/text';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
 import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
 import { BotBadge, Chat } from './Chat';
@@ -73,7 +74,6 @@ function Timer({ small }: { small?: boolean }) {
 const byId = (g: PlayerView, id: string) => g.players.find((p) => p.id === id)!;
 const voters = (g: PlayerView, id: string) => g.board.filter((c) => c === id).length;
 const toggle = (arr: number[], i: number) => (arr.includes(i) ? arr.filter((x) => x !== i) : [...arr, i]);
-const plural = (n: number, one: string, few: string, many: string) => (n === 1 ? one : n >= 2 && n <= 4 ? few : many);
 
 const NB = '\u00a0';
 /**
@@ -645,7 +645,7 @@ function voteRows(g: PlayerView, lv: VoteOutcome): VoteRow[] {
       if (p.id === lv.owner) {
         const n = lv.ownStaff ?? 0;
         const value = CARD_BY_ID[lv.cardId]?.value ?? 1;
-        why = !lv.passed ? 'sľub neprešiel' : n ? `hodnota ${value} × ${n} ${plural(n, 'poslanec', 'poslanci', 'poslancov')}` : 'na sľube bez vlastného poslanca';
+        why = !lv.passed ? 'sľub neprešiel' : n ? `hodnota ${value} × ${poslanci(n)}` : 'na sľube bez vlastného poslanca';
       } else if (yes === null) why = 'bez hlasu, ráta sa ako nie';
       else if (yes && lv.passed) why = pts > 0 ? 'sľub je v súlade s cieľom' : pts < 0 ? 'sľub je proti cieľu' : 'sľub nie je v cieli';
       return { p, yes, pts, why };
@@ -700,7 +700,7 @@ function VoteResultDialog({ g }: { g: PlayerView }) {
             <div className="vr-who">
               <PlayerChip p={p} players={g.players} me={g.me} />
               <span className="muted">
-                {p.id === lv.owner && <span className="badge">MAJITEĽ</span>} {tie(`${p.seats} ${plural(p.seats, 'poslanec', 'poslanci', 'poslancov')}`)}
+                {p.id === lv.owner && <span className="badge">MAJITEĽ</span>} {tie(poslanci(p.seats))}
               </span>
             </div>
             <div className="vr-pts">
@@ -1514,7 +1514,7 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
           <span style={{ fontSize: 17 }}>
             <strong>{byId(g, pr.by).name}</strong> navrhuje koalíciu <strong>{pr.members.map((m) => byId(g, m).name).join(' + ')}</strong>
             {' · '}premiér <strong>{byId(g, pr.premier).name}</strong> (
-            {pr.members.reduce((a, m) => a + byId(g, m).seats, 0)} poslancov).
+            {poslanci(pr.members.reduce((a, m) => a + byId(g, m).seats, 0))}).
           </span>
           <ProposalVotes g={g} />
           <span>Súhlasíš?</span>
@@ -1574,7 +1574,7 @@ function ProposeDialog({ g, me, need, act }: { g: PlayerView; me: PublicPlayer; 
                 onChange={(e) => setMembers((cur) => (e.target.checked ? [...cur, id] : cur.filter((x) => x !== id)))}
               />
               <PlayerChip p={p} players={g.players} me={g.me} />
-              <span className="muted">{p.seats} poslancov</span>
+              <span className="muted">{poslanci(p.seats)}</span>
             </label>
             <label className="row muted" style={{ cursor: 'pointer' }}>
               <input type="radio" name="premier" checked={premier === id} disabled={!members.includes(id)} onChange={() => setPremier(id)} />
@@ -1655,7 +1655,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                     {owner.role && <span className="badge">{owner.role === 'coalition' ? 'KOALÍCIA' : 'OPOZÍCIA'}</span>}
                   </span>
                   <span className="muted">
-                    {owner.seats} poslancov
+                    {poslanci(owner.seats)}
                     {phone && ` · ${owner.points} b.`}
                   </span>
                 </div>
