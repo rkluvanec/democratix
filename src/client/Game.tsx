@@ -1540,7 +1540,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
         </div>
       )}
 
-      <div className="gov-rows">
+      <div className={`gov-rows${committees ? '' : ' compact'}`}>
         {g.players
           .filter((p) => !p.eliminated)
           .map((owner) => {
@@ -1705,7 +1705,7 @@ function BriefingStage({ g }: { g: PlayerView }) {
           {briefingRule(k, revealed.length - k)}
         </span>
       </div>
-      <div className="brief-items">
+      <div className={`brief-items${revealed.length > 2 ? ' many' : ''}`}>
         {revealed.map(([pid, o]) => {
           const pts = br?.points[pid] ?? 0;
           const removals = br?.removals.filter((r) => r.by === pid) ?? [];
@@ -1720,7 +1720,7 @@ function BriefingStage({ g }: { g: PlayerView }) {
               <div className="col" style={{ gap: 4, minWidth: 0 }}>
                 <PlayerChip p={byId(g, pid)} players={g.players} me={g.me} />
                 <span>
-                  <strong>{o.card === 'kritika' ? 'Konštruktívna kritika' : 'Antikampaň'}</strong> · {o.count} posl.
+                  <strong>{o.card === 'kritika' ? 'Kritika' : 'Antikampaň'}</strong> · {o.count} posl.
                 </span>
                 <strong className={pts ? 'gain' : 'muted'}>{pts ? `+${pts} b.` : 'bez bodov'}</strong>
                 {choosing && <span className="muted">Vyberá, koho poslanca odstráni…</span>}
@@ -1728,8 +1728,7 @@ function BriefingStage({ g }: { g: PlayerView }) {
                   <span key={i} className="removal">
                     <CardView id={r.cardId} width={40} />
                     <span>
-                      Odstraňuje poslanca hráča <strong>{byId(g, r.target).name}</strong> zo sľubu{' '}
-                      <strong>{CARD_BY_ID[r.cardId]?.name}</strong>
+                      −1 poslanec: <strong>{byId(g, r.target).name}</strong>, sľub <strong>{CARD_BY_ID[r.cardId]?.name}</strong>
                       {r.blocked && <span className="badge hit-badge">ZABLOKOVANÝ</span>}
                     </span>
                   </span>

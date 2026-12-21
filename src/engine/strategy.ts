@@ -514,8 +514,9 @@ export class StrategyBot {
       if (p.role === 'opposition') {
         const cur = g.opp[me];
         const want = free + (cur?.count ?? 0);
-        const cardType = this.oppCard(s, p);
-        if (want > 0 && (cur?.count !== want || cur?.card !== cardType))
+        // A card already chosen this year stays (the model may have picked the other one): never argue with it.
+        const cardType = cur?.card ?? this.oppCard(s, p);
+        if (want > 0 && cur?.count !== want)
           return { type: 'setOpposition', card: cardType, count: want };
       }
       return { type: 'ready', ready: true };

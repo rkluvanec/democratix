@@ -163,15 +163,32 @@ h3 { font-size: 16px; }
 .slot-ctl { display: flex; align-items: center; gap: 4px; font-size: 12px; flex: 0 0 auto; white-space: nowrap; }
 .slot-ctl button { padding: 0 9px; font-size: 13px; border-width: 1px; }
 .briefing-stage { flex: 0 0 auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; animation: spotIn .3s ease-out; }
-.brief-items { display: flex; gap: 12px; flex-wrap: wrap; }
-.brief-item { display: flex; gap: 10px; padding: 8px; border-radius: 12px; border: 2px solid var(--pc); background: color-mix(in srgb, var(--pc) 12%, transparent); flex: 1 1 260px; max-width: 520px; font-size: 13px; }
-.brief-item > .card { height: clamp(110px, 21vh, 200px); flex: 0 0 auto; }
+.brief-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 12px; }
+.brief-item { display: flex; gap: 10px; padding: 8px; border-radius: 12px; border: 2px solid var(--pc); background: color-mix(in srgb, var(--pc) 12%, transparent); min-width: 0; font-size: 13px; }
+.brief-item > .card { height: clamp(100px, 17vh, 200px); flex: 0 0 auto; }
+.many > .brief-item > .card { height: clamp(76px, 12vh, 170px); }
+@media (min-width: 901px) and (max-height: 800px) { .many .removal > .card { display: none; } }
+/* Narrow desktop window: 3+ briefing cards need two lines, so the promises step aside for these few seconds. */
+@media (min-width: 901px) and (max-width: 1180px) { .gx:has(.brief-items.many) .gov-rows { display: none; } }
 .brief-item .gain { color: #5fd37a; font-size: 18px; }
 .removal { display: flex; gap: 6px; align-items: center; }
 .hit-badge { background: #ff6b6b; color: #000; margin-left: 4px; }
 .gov-slot > .hit-badge { position: absolute; z-index: 3; left: 50%; bottom: calc(var(--ctl-h) + 6px); transform: translateX(-50%); margin: 0; box-shadow: 0 2px 8px #000; }
 .gov-slot.hit .slot-card > .card { outline: 3px solid #ff6b6b; outline-offset: 2px; animation: pulse 1.2s ease-in-out 4; }
 .done-tag { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+
+/* Outside the committees there are no +/- buttons under the promises: only the count. */
+.gov-rows.compact .gov-cards { --ctl-h: 20px; }
+/* Low rows (briefing with several cards, small windows): drop the seat count, keep everything inside the row. */
+@media (min-width: 901px) and (min-height: 521px) {
+  .gov-row { container: govrow / size; }
+  .gov-owner { overflow: hidden; }
+}
+@container govrow (max-height: 88px) {
+  .gov-owner { gap: 2px; }
+  .gov-owner > .muted { display: none; }
+  .gov-owner .badge { font-size: 10px; padding: 0 6px; }
+}
 
 /* Coalition / ended */
 .center-panel { flex: 1 1 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
@@ -289,9 +306,14 @@ h3 { font-size: 16px; }
 .phone .slot-ctl { font-size: 11px; gap: 3px; }
 .phone .slot-ctl button { padding: 2px 9px; font-size: 15px; }
 .phone .briefing-stage { padding: 6px 8px; gap: 4px; max-height: 55%; overflow: auto; }
-.phone .brief-items { gap: 6px; }
-.phone .brief-item { flex-basis: 100%; padding: 6px; gap: 8px; font-size: 12px; }
+.phone .brief-items { gap: 6px; grid-template-columns: minmax(0, 1fr); }
+/* 2 and more cards: the briefing takes the whole screen for its few seconds instead of squeezing the promises. */
+.phone:has(.brief-item + .brief-item) .gov-rows { display: none; }
+.phone .briefing-stage:has(.brief-item + .brief-item) { flex: 1 1 0; max-height: none; }
+.phone .brief-item { padding: 6px; gap: 8px; font-size: 12px; }
 .phone .brief-item > .card { height: 76px; }
+.phone .many > .brief-item > .card { height: clamp(76px, 15vh, 130px); }
+.phone .gov-rows.compact .gov-cards { --ctl-h: 17px; }
 .phone .brief-item .gain { font-size: 14px; }
 
 /* Phone coalition / end */
