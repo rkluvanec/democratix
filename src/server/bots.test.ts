@@ -109,6 +109,37 @@ describe('AI players', () => {
     expect(row.state!.phase).toBe('ended');
   });
 
+  it('bots answer chat in the lobby and remember it after the start', async () => {
+    process.env.OPENAI_API_KEY = 'test';
+    const log: LlmRequest[] = [];
+    const llm: LlmCall = async (req) => {
+      log.push(req);
+      return { say: 'Ahoj, uvidíme po voľbách.', notes: 'Človek chce koalíciu.' };
+    };
+    const host = await createLobby('Človek');
+    await addBot(host.code, host.playerId, host.token, 'hard');
+    await runBots(host.code, llm, 10_000);
+    expect(log).toHaveLength(0); // nothing to answer yet
+    await postChat(host.code, host.playerId, host.token, 'Kto ide so mnou do koalície?');
+    await runBots(host.code, llm, 10_000);
+    expect(log).toHaveLength(1);
+    expect(log[0]!.input).toContain('lobby');
+    expect(log[0]!.input).toContain('Kto ide so mnou do koalície?');
+    let row = await load(host.code);
+    expect(row.chat.map((m) => [m.name, m.bot])).toEqual([
+      ['Človek', false],
+      ['Bot Adela', true],
+    ]);
+    await runBots(host.code, llm, 10_000);
+    expect(log).toHaveLength(1); // already answered
+    const botId = row.lobby.players[1]!.id;
+    expect(row.bots[botId]!.notes).toBe('Človek chce koalíciu.');
+    await addBot(host.code, host.playerId, host.token, 'easy');
+    await startGame(host.code, host.playerId, host.token);
+    row = await load(host.code);
+    expect(row.bots[botId]!.notes).toBe('Človek chce koalíciu.');
+  });
+
   it('blocks chat during voting', async () => {
     const host = await createLobby('Človek');
     await postChat(host.code, host.playerId, host.token, 'ahoj');
