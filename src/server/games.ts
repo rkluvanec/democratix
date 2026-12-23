@@ -1,12 +1,14 @@
 // Lobby + game service used by API routes.
 import 'server-only';
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { apply, createGame, GameError, tick, type Action } from '@/engine/engine';
 import { viewFor, type PlayerView } from '@/engine/view';
+import { accounts, type Profile } from './accounts';
 import { botName, isBotLevel, newMemory } from './bots';
+import { eloDeltas, placeOf, START_RATING } from './elo';
 import { ApiError, load, mutate, pushChat } from './rows';
 import { cleanText, sameDigest, validPlayerId } from './security';
-import { pingKey, store, type ChatMessage, type GameRow } from './store';
+import { pingKey, store, type ChatMessage, type GameRow, type Ranked } from './store';
 
 export { ApiError };
 
@@ -27,8 +29,11 @@ export interface Session {
   token: string;
 }
 
-export async function createLobby(name: unknown): Promise<Session> {
-  const nm = cleanName(name);
+const needAccount = () => new ApiError('Hodnotená hra je iba pre prihlásených hráčov', 401);
+
+/** A new room. With `account` it is a ranked one: its players are accounts under their own nicknames. */
+export async function createLobby(name: unknown, account?: Profile): Promise<Session> {
+  const nm = account ? account.name : cleanName(name);
   for (let i = 0; i < 10; i++) {
     const code = newCode();
     const playerId = newId();
@@ -41,6 +46,7 @@ export async function createLobby(name: unknown): Promise<Session> {
       state: null,
       chat: [],
       bots: {},
+      ranked: account ? { match: null, users: { [playerId]: account.id }, ratings: { [playerId]: account.rating }, result: null } : null,
     });
     if (ok) return { code, playerId, token };
   }
@@ -53,16 +59,28 @@ function auth(row: GameRow, playerId: unknown, token: unknown): string | null {
   return sameDigest(row.tokens[playerId], hash(token)) ? playerId : null;
 }
 
-export async function joinLobby(code: string, name: unknown): Promise<Session> {
-  const nm = cleanName(name);
-  const playerId = newId();
+export async function joinLobby(code: string, name: unknown, account?: Profile | null): Promise<Session> {
+  let playerId = newId();
   const token = randomBytes(24).toString('base64url');
   const row = await mutate(code, (r) => {
+    if (r.ranked && !account) throw needAccount();
+    // One seat per account. Coming back (another device, cleared browser) gives the same seat a new token.
+    const seat = r.ranked && Object.keys(r.ranked.users).find((id) => r.ranked!.users[id] === account!.id);
+    if (seat) {
+      playerId = seat;
+      r.tokens[seat] = hash(token);
+      return r;
+    }
+    const nm = r.ranked ? account!.name : cleanName(name);
     if (r.state) throw new ApiError('Hra už začala');
     if (r.lobby.players.length >= 5) throw new ApiError('Hra je plná (max. 5 hráčov)');
     if (r.lobby.players.some((p) => p.name.toLowerCase() === nm.toLowerCase())) throw new ApiError('Toto meno už niekto má');
     r.lobby.players.push({ id: playerId, name: nm });
     r.tokens[playerId] = hash(token);
+    if (r.ranked) {
+      r.ranked.users[playerId] = account!.id;
+      r.ranked.ratings[playerId] = account!.rating;
+    }
     return r;
   });
   return { code: row.code, playerId, token };
@@ -72,6 +90,7 @@ export async function addBot(code: string, playerId: unknown, token: unknown, le
   if (!isBotLevel(level)) throw new ApiError('Neznáma úroveň bota');
   await mutate(code, (r) => {
     if (auth(r, playerId, token) !== r.lobby.host) throw new ApiError('Botov pridáva iba zakladateľ', 403);
+    if (r.ranked) throw new ApiError('V hodnotenej hre boti nehrajú');
     if (r.state) throw new ApiError('Hra už začala');
     if (r.lobby.players.length >= 5) throw new ApiError('Hra je plná (max. 5 hráčov)');
     const id = newId();
@@ -91,6 +110,10 @@ export async function removePlayer(code: string, playerId: unknown, token: unkno
     const [gone] = r.lobby.players.splice(i, 1);
     delete r.bots[gone!.id];
     delete r.tokens[gone!.id];
+    if (r.ranked) {
+      delete r.ranked.users[gone!.id];
+      delete r.ranked.ratings[gone!.id];
+    }
     return r;
   });
 }
@@ -123,18 +146,62 @@ export async function startGame(code: string, playerId: unknown, token: unknown)
     const n = r.lobby.players.length;
     if (n < 3 || n > 5) throw new ApiError('Hrá 3 až 5 hráčov');
     r.state = createGame(r.lobby.players, { now: Date.now() });
+    if (r.ranked) {
+      r.ranked.match = randomUUID();
+      r.ranked.result = null;
+    }
+    return r;
+  });
+}
+
+const unbooked = (r: GameRow) => !!r.ranked?.match && !r.ranked.result && r.state?.phase === 'ended';
+
+/**
+ * Ranked game that has ended: changes the ratings and keeps the result with the game. Safe to repeat:
+ * the database books each game once, so a request that failed half-way is finished by the next one.
+ */
+async function settle(row: GameRow): Promise<GameRow> {
+  if (!unbooked(row)) return row;
+  const { match, users, ratings } = row.ranked!;
+  const s = row.state!;
+  const now = new Map((await accounts().many(Object.values(users))).map((p) => [p.id, p.rating]));
+  const seats = s.players.map((p) => ({ id: p.id, points: p.points, rating: now.get(users[p.id]!) ?? ratings[p.id] ?? START_RATING }));
+  const deltas = eloDeltas(seats);
+  const booked = await accounts().finish(
+    match!,
+    row.code,
+    seats.map((p) => ({
+      seat: p.id,
+      user_id: users[p.id] ?? null,
+      place: placeOf(p.points, seats.map((x) => x.points)),
+      points: p.points,
+      delta: deltas[p.id]!,
+      won: s.winners.includes(p.id),
+      rating: p.rating,
+    })),
+  );
+  return mutate(row.code, (r) => {
+    if (!unbooked(r) || r.ranked!.match !== match) return null;
+    r.ranked!.result = Object.fromEntries(booked.map((b) => [b.seat, { delta: b.delta, rating: b.rating }]));
+    for (const b of booked) r.ranked!.ratings[b.seat] = b.rating;
     return r;
   });
 }
 
 /** Ended game: the room goes back to its lobby so the same players can play again. */
 export async function backToLobby(code: string, playerId: unknown, token: unknown) {
+  await settle(await load(code));
   await mutate(code, (r) => {
     const me = auth(r, playerId, token);
     if (!me) throw new ApiError('Neplatné prihlásenie', 403);
     if (!r.state) return null; // already in the lobby
     if (r.state.phase !== 'ended') throw new ApiError('Hra ešte neskončila');
+    if (unbooked(r)) throw new ApiError('Výsledok sa ešte zapisuje, skús to o chvíľu', 409);
     r.state = null;
+    if (r.ranked) {
+      r.ranked.match = null;
+      r.ranked.result = null;
+    }
     // Bots start the next game with a clean plan and a fresh call budget.
     for (const m of Object.values(r.bots)) {
       m.notes = '';
@@ -147,7 +214,7 @@ export async function backToLobby(code: string, playerId: unknown, token: unknow
 }
 
 export async function act(code: string, playerId: unknown, token: unknown, action: Action) {
-  await mutate(code, (r) => {
+  const row = await mutate(code, (r) => {
     const me = auth(r, playerId, token);
     if (!me) throw new ApiError('Neplatné prihlásenie', 403);
     if (!r.state) throw new ApiError('Hra ešte nezačala');
@@ -160,6 +227,8 @@ export async function act(code: string, playerId: unknown, token: unknown, actio
     }
     return r;
   });
+  // The move counts even if the ratings cannot be written now; the next view tries again.
+  await settle(row).catch((e) => console.error('settle failed', e));
 }
 
 export interface ClientView {
@@ -169,6 +238,8 @@ export interface ClientView {
   me: string | null;
   game: PlayerView | null;
   chat: ChatMessage[];
+  /** Ranked game: ratings of the players and, after the end, their changes. No account ids. */
+  ranked: Pick<Ranked, 'ratings' | 'result'> | null;
   serverTime: number;
   /** Realtime channel key for this game (see pingKey). */
   ping: string;
@@ -185,6 +256,11 @@ export async function getView(code: string, playerId: unknown, token: unknown): 
       return r;
     });
   }
+  if (unbooked(row))
+    row = await settle(row).catch((e) => {
+      console.error('settle failed', e);
+      return row;
+    });
   const me = auth(row, playerId, token);
   return {
     code: row.code,
@@ -193,6 +269,7 @@ export async function getView(code: string, playerId: unknown, token: unknown): 
     me,
     game: row.state ? viewFor(row.state, me) : null,
     chat: row.chat.slice(-100),
+    ranked: row.ranked && { ratings: row.ranked.ratings, result: row.ranked.result },
     serverTime: now,
     ping: pingKey(row.code),
   };
