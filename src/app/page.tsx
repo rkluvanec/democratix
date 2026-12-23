@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, loadSession, saveSession } from '@/client/api';
@@ -69,6 +70,10 @@ export default function Home() {
             Pripojiť sa
           </button>
         </div>
+        <div className="home-or muted">hráš prvýkrát?</div>
+        <Link className="button" href="/tutorial" style={{ textAlign: 'center' }}>
+          Spustiť tutoriál
+        </Link>
       </div>
     </main>
   );

@@ -11,7 +11,7 @@ import type { PlayerView, PublicPlayer } from '@/engine/view';
 import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
 import { BotBadge, Chat } from './Chat';
 import { DrawScreen } from './Draw';
-import { PhoneContext, SecsContext, Timer, tie, useCountdown, usePhone, type Act } from './shared';
+import { GuideContext, PhoneContext, SecsContext, Timer, tie, useCountdown, usePhone, type Act } from './shared';
 import { CardView, ComboBadge, DIR_COLOR, Figure, Modal, PlayerChip, ZoomContext, comboEdge, goalImage, playerColor } from './ui';
 
 interface Props {
@@ -137,6 +137,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
   const phone = usePhone();
   const [drawer, setDrawer] = useState<'players' | 'info' | null>(null);
   const unread = useUnread(chat, g.me, drawer === 'info');
+  const guide = useContext(GuideContext);
 
   const goal = me && (
     <div className="panel goal">
@@ -145,7 +146,10 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
       <img src={goalImage(me.combo)} alt="Cieľová karta" onClick={() => setZoom(goalImage(me.combo))} />
     </div>
   );
-  const chatPanel = (
+  const infoTitle = guide ? 'Priebeh hry' : 'Chat a priebeh hry';
+  const chatPanel = guide ? (
+    !phone && guide.panel
+  ) : (
     <Chat
       fill
       chat={chat}
@@ -156,7 +160,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
   );
   const main = (
     <section className="gx-main">
-      {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} spot={queue.current} skipSpot={queue.skip} />}
+      {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} spot={guide ? guide.spot : queue.current} skipSpot={queue.skip} />}
       {g.phase === 'coalition' && <Coalition g={g} me={me} act={act} />}
       {g.phase === 'government' && <Government g={g} me={me} act={act} acting={acting} />}
       {g.phase === 'ended' && <Ended g={g} onLobby={onLobby ?? null} />}
@@ -168,7 +172,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
       <ZoomContext.Provider value={setZoom}>
         <PhoneContext.Provider value={phone}>
           {g.phase === 'setup' ? (
-            <DrawScreen g={g} me={me} act={act} bots={bots} clockOffset={clockOffset} side={chatPanel} />
+            <DrawScreen g={g} me={me} act={act} bots={bots} clockOffset={clockOffset} side={chatPanel} reveal={guide?.reveal} controls={!guide} />
           ) : phone ? (
             <div className="gx phone">
               <header className="panel gx-top">
@@ -195,7 +199,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
                   <button className="icon-btn" onClick={() => setDrawer('players')} aria-label="Hráči a tvoja strana" title="Hráči a tvoja strana">
                     <IconPlayers />
                   </button>
-                  <button className="icon-btn" onClick={() => setDrawer('info')} aria-label="Chat a priebeh hry" title="Chat a priebeh hry">
+                  <button className="icon-btn" onClick={() => setDrawer('info')} aria-label={infoTitle} title={infoTitle}>
                     <IconChat />
                     {unread > 0 && <span className="dot">{unread}</span>}
                   </button>
@@ -240,7 +244,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
               {main}
 
               <aside className="gx-side">
-                {g.phase === 'government' && <LastVote g={g} />}
+                {g.phase === 'government' && !guide && <LastVote g={g} />}
                 {chatPanel}
                 <GameLog g={g} />
               </aside>
@@ -259,7 +263,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
             </Drawer>
           )}
           {phone && drawer === 'info' && (
-            <Drawer side="right" title="Chat a priebeh hry" onClose={() => setDrawer(null)}>
+            <Drawer side="right" title={infoTitle} onClose={() => setDrawer(null)}>
               {g.phase === 'government' && <LastVote g={g} />}
               {chatPanel}
               <GameLog g={g} />
@@ -887,7 +891,8 @@ function Campaign({
   const current = g.players[cs.current]!;
   const pend = cs.pending;
   const myPending = pend && me && pend.player === me.id ? pend : null;
-  const myTurn = !!me && me.id === current.id && !pend;
+  const guide = useContext(GuideContext);
+  const myTurn = !!me && me.id === current.id && !pend && guide?.acting !== false;
 
   const [cardId, setCardId] = useState<string | null>(null);
   const [prm, setPrm] = useState<PlayParams>({});
@@ -916,6 +921,7 @@ function Campaign({
   const kind = card ? inputKind(card) : 'none';
   const anyPlayable = me ? (me.hand ?? []).some((id) => playable(g, me, id)) : false;
   const canPlayCard = !!card && !!me && playable(g, me, card.id);
+  const choosable = (id: string) => !!me && playable(g, me, id) && (!guide?.card || guide.card === id);
   // Card whose inputs we collect (the repeated card for "repeat").
   const repeatFrom = kind === 'repeat' && prm.target ? byId(g, prm.target) : null;
   const inputCard = kind === 'repeat' ? (repeatFrom?.lastActivity ? CARD_BY_ID[repeatFrom.lastActivity]! : null) : card;
@@ -942,7 +948,7 @@ function Campaign({
       else setPrm({ cells: next });
     };
   } else if (cellsMode && me && effect) {
-    pickable = new Set(cellPool(g, me, effect));
+    pickable = new Set(cellPool(g, me, effect).filter((c) => !guide?.cells || guide.cells.includes(c)));
     selected = inputs.cells;
     onCell = (i) => {
       if (busy) return;
@@ -1014,8 +1020,8 @@ function Campaign({
               id={id}
               fill
               selected={id === cardId}
-              dim={myTurn && anyPlayable && !playable(g, me!, id)}
-              onClick={myTurn && !busy ? () => (setCardId(id), setPrm({})) : undefined}
+              dim={myTurn && anyPlayable && !choosable(id)}
+              onClick={myTurn && !busy && (!guide || choosable(id)) ? () => (setCardId(id), setPrm({})) : undefined}
             />
           ))}
           {!me && <span className="muted">Sleduješ hru ako divák.</span>}
@@ -1406,6 +1412,7 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
   const need = Math.floor(g.players.reduce((a, p) => a + p.seats, 0) / 2) + 1;
   const pr = cs.proposal;
   const myVote = me && pr && pr.members.includes(me.id) && !(me.id in pr.votes);
+  const dialogs = useContext(GuideContext)?.dialogs !== false;
 
   return (
     <div className="panel center-panel">
@@ -1439,8 +1446,8 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
         </div>
       )}
 
-      {!pr && me && proposer.id === me.id && <ProposeDialog g={g} me={me} need={need} act={act} key={`${cs.round}:${cs.idx}`} />}
-      {pr && myVote && (
+      {dialogs && !pr && me && proposer.id === me.id && <ProposeDialog g={g} me={me} need={need} act={act} key={`${cs.round}:${cs.idx}`} />}
+      {dialogs && pr && myVote && (
         <Modal title="Návrh koalície" minimizable aside={<Timer small />}>
           <span style={{ fontSize: 17 }}>
             <strong>{byId(g, pr.by).name}</strong> navrhuje koalíciu <strong>{pr.members.map((m) => byId(g, m).name).join(' + ')}</strong>
@@ -1553,6 +1560,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
   const rejected = (cardId: string) => !!me && (gov.rejected ?? []).some((r) => r.from === me.id && r.cardId === cardId);
 
   const phone = useContext(PhoneContext);
+  const dialogs = useContext(GuideContext)?.dialogs !== false;
   // Promises hit by this year's critics (highlighted until the next committees).
   const hits = gov.briefing && gov.briefing.year === gov.year && !committees ? gov.briefing.removals : [];
 
@@ -1576,6 +1584,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
             return (
               <div
                 key={owner.id}
+                data-player={owner.id}
                 className={`panel gov-row${acting.has(owner.id) ? ' acting' : ''}`}
                 style={{ '--pc': playerColor(g.players, owner.id) } as React.CSSProperties}
               >
@@ -1600,7 +1609,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                     const refused = rejected(pr.cardId);
                     const hit = hits.filter((h) => h.cardId === pr.cardId);
                     return (
-                      <div key={pr.cardId} className={`gov-slot${hit.length ? ' hit' : ''}`}>
+                      <div key={pr.cardId} data-slot={pr.cardId} className={`gov-slot${hit.length ? ' hit' : ''}`}>
                         <div className="slot-card">
                           <span
                             className="value-badge"
@@ -1678,7 +1687,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
           })}
       </div>
 
-      {myRequests.length > 0 && (
+      {dialogs && myRequests.length > 0 && (
         <Modal title="Žiadosť o pomoc so sľubom" minimizable aside={<Timer small />}>
           <span className="muted">Ak prijmeš, poslanec zostane na tvojom sľube. Odmietnutý hráč ťa o tento sľub tento rok už nepožiada.</span>
           {myRequests.map((r) => (
@@ -1701,10 +1710,10 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
           ))}
         </Modal>
       )}
-      {gov.step === 'briefing' && <CriticizeDialog g={g} me={me} act={act} />}
-      {gov.step === 'caucus' && me?.premier && <CaucusDialog g={g} act={act} />}
-      {gov.step === 'voting' && <VoteDialog g={g} me={me} act={act} />}
-      {gov.step === 'result' && <VoteResultDialog g={g} />}
+      {dialogs && gov.step === 'briefing' && <CriticizeDialog g={g} me={me} act={act} />}
+      {dialogs && gov.step === 'caucus' && me?.premier && <CaucusDialog g={g} act={act} />}
+      {dialogs && gov.step === 'voting' && <VoteDialog g={g} me={me} act={act} />}
+      {dialogs && gov.step === 'result' && <VoteResultDialog g={g} />}
     </>
   );
 }
