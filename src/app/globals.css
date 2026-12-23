@@ -449,3 +449,109 @@ h3 { font-size: 16px; }
   .draw.phone .party-name { font-size: 12.5px; }
 }
 @container party (max-width: 330px) and (max-height: 110px) { .draw.phone .party-goal-mini { display: none; } }
+
+/* ---------------------------------------------------------------------------
+   Tutorial: the coach sits in the chat's place on a computer and in a sheet on
+   a phone. --coach-t/r/b (set by Tutorial.tsx) is the room it takes, so dialogs
+   and figures open beside it.
+   ------------------------------------------------------------------------- */
+.tut { --coach-t: 0px; --coach-r: 0px; --coach-b: 0px; }
+.tut .modal-back { padding: calc(var(--coach-t) + 16px) calc(var(--coach-r) + 16px) calc(var(--coach-b) + 16px) 16px; }
+.tut .drawer { top: var(--coach-t); bottom: var(--coach-b); }
+.tut .modal { max-height: calc(100dvh - var(--coach-t) - var(--coach-b) - 32px); }
+.tut .modal-pill { bottom: calc(var(--coach-b) + 16px); left: calc((100vw - var(--coach-r)) / 2); }
+.tut.reading .strip button, .tut.reading .slot-ctl button { pointer-events: none; opacity: .4; }
+.coach { position: relative; z-index: 55; flex: 2 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; border-color: #6a6a72; }
+.coach-head { display: flex; align-items: center; gap: 8px; }
+.coach-head select { flex: 1 1 0; min-width: 0; padding: 4px 8px; font-size: 13px; font-weight: 700; }
+.coach-head .muted { font-size: 12px; }
+a.button.small { padding: 2px 10px; font-size: 12px; border-width: 1px; }
+a.button.primary { background: #fff; color: #000; }
+.coach-bar { flex: 0 0 auto; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.coach-bar span { display: block; height: 100%; background: #3fd0d4; transition: width .3s; }
+.coach-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; font-size: clamp(14px, 1.15vw, 18px); animation: fadeIn .25s ease-out; }
+.coach-body h3 { font-size: 1.25em; margin: 0; }
+.coach-body p { margin: 0; }
+.coach-task { flex: 0 0 auto; padding: 8px 12px; border-radius: 10px; background: #3fd0d4; color: #000; font-weight: 700; font-size: 14px; }
+.coach-error { flex: 0 0 auto; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--red); background: #3a0b0d; font-size: 13px; }
+.coach-foot { flex: 0 0 auto; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tut-ring { position: fixed; z-index: 30; pointer-events: none; border: 3px solid #3fd0d4; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.5); }
+.tut-ring.act { box-shadow: 0 0 18px #3fd0d4; animation: pulse 1.6s ease-in-out infinite; }
+.tut-fig { position: fixed; z-index: 35; inset: 0; display: grid; place-items: center; overflow: auto; padding: calc(var(--coach-t) + 16px) calc(var(--coach-r) + 16px) calc(var(--coach-b) + 16px) 16px; background: rgba(0,0,0,.86); container-type: size; animation: fadeIn .2s ease-out; }
+.fig-goal { position: relative; overflow: hidden; border-radius: 14px; width: min(100cqw, 100cqh * 900 / 592, 1000px); aspect-ratio: 900 / 592; }
+.fig-goal img { display: block; width: 100%; height: 100%; }
+.fig-mark { position: absolute; border: 3px solid #fff; border-radius: 12px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.62); transition: all .35s ease; }
+.fig-opp { display: flex; gap: 4cqw; justify-content: center; height: min(100cqh, 48cqw * 853 / 600, 640px); }
+.fig-opp .card { box-shadow: 0 10px 40px #000; }
+.fig-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; width: min(100%, 820px); }
+.fig-act { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 14px; padding: 4px 0; }
+.fig-out { width: min(100%, 760px); display: flex; flex-direction: column; gap: 4px; }
+.fig-out-row { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 14px; align-items: center; padding: 6px 0; }
+.fig-out-row + .fig-out-row { border-top: 1px solid var(--line); }
+.fig-out-cards { display: flex; gap: 6px; }
+.fig-out-row > span:last-child > span { display: block; }
+
+/* Low or narrow windows, where the table scrolls: the coach stays in view on the right. */
+@media (max-height: 520px), (max-width: 900px) and (orientation: landscape) {
+  .tut .gx { margin-right: 276px; }
+  .tut .coach:not(.sheet) { position: fixed; top: 6px; right: 6px; bottom: 6px; width: 270px; padding: 10px; gap: 6px; }
+}
+.tut-rotate { display: none; }
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+  .tut-rotate { position: fixed; inset: 0; z-index: 70; display: grid; place-content: center; gap: 6px; padding: 24px; text-align: center; background: #000; }
+}
+@media (min-width: 901px) and (max-height: 760px) { .tut .gx-side .game-log { display: none; } }
+
+/* Phone: a sheet at the bottom, or at the top when the text talks about something at the bottom. */
+.coach.sheet { position: fixed; left: 6px; right: 6px; max-height: 52dvh; padding: 6px 10px 8px; gap: 6px; background: #16161a; box-shadow: 0 0 24px #000; }
+.coach.sheet.bottom { bottom: 6px; }
+.coach.sheet.top { top: 6px; }
+.coach.sheet .coach-body { display: block; font-size: 13.5px; line-height: 1.35; }
+.coach.sheet .coach-body > * + * { margin-top: 4px; }
+.coach.sheet .coach-body > .card { float: left; margin: 2px 10px 4px 0; }
+.coach.sheet .coach-body .col { display: flex; margin-top: 8px; }
+.coach.sheet .coach-task { padding: 5px 10px; font-size: 13.5px; }
+.coach.sheet .coach-head h3 { flex: 1 1 0; margin: 0; font-size: 16px; line-height: 1.2; }
+.coach.sheet .coach-head .small { padding: 4px 10px; }
+.coach.sheet .coach-foot { flex-wrap: nowrap; align-items: center; }
+.coach.sheet .coach-foot select { order: 1; flex: 0 1 150px; min-width: 0; padding: 5px 6px; font-size: 12px; }
+.coach.sheet .coach-foot > :last-child { order: 2; }
+.coach.sheet button, .coach.sheet .button { padding: 5px 16px; font-size: 14px; white-space: nowrap; }
+/* Placing voters: the board must stay visible. */
+.coach.sheet.tight .coach-head, .coach.sheet.tight .coach-bar, .coach.sheet.tight .coach-body, .coach.sheet.tight .coach-foot select { display: none; }
+/* Outside the campaign the table mostly shrinks above the sheet instead of hiding under it. */
+.tut.split .gx.phone { height: calc(100dvh - var(--coach-b)); }
+.tut.names .phone .gov-cards, .tut.names .phone .strip { display: none; }
+.tut.names .phone .gov-row { align-content: center; grid-template-rows: auto; }
+.tut.names .phone .gov-owner { font-size: 14px; }
+.tut.names .phone .gov-owner .badge { font-size: 11px; }
+.tut[data-step=party] .phone .party:not(.mine), .tut[data-step=rivals] .phone .party.mine { display: none; }
+.tut[data-step=party] .phone .party { grid-template-rows: auto minmax(0, 1fr) minmax(0, 1.1fr); }
+.tut[data-step=party] .phone .party-maps { grid-column: 1 / 4; grid-row: 3; flex-direction: row; justify-content: center; gap: 14px; }
+.tut[data-step=party] .phone .mini-spec { width: min(32cqw, 44cqh); }
+.tut[data-step=party] .phone .party-goal-mini { width: min(54cqw, calc(44cqh * 900 / 592)); }
+.tut .phone .briefing-stage > .row > .muted, .tut .phone .removal > .card { display: none; }
+.tut .phone .brief-item > .card { height: 64px; }
+@media (max-width: 600px) {
+  .tut .modal-back { padding: calc(var(--coach-t) + 6px) 6px calc(var(--coach-b) + 2px); }
+  .tut .modal { max-height: calc(100dvh - var(--coach-t) - var(--coach-b) - 10px); font-size: 14px; }
+  .tut .modal-head { padding: 7px 12px; }
+  .tut .modal-body { padding: 8px 12px; gap: 8px; }
+  .tut .modal-foot { padding: 7px 12px; }
+  .tut .card-dialog { grid-template-columns: minmax(80px, 25%) minmax(0, 1fr); }
+  .tut .vote-card { flex-basis: 84px; }
+  .tut .modal .row > .col { flex: 1 1 0; }
+  .tut .modal .row > .col > .card { width: min(100%, 90px) !important; }
+  .tut .modal .row > .col .row { flex-wrap: nowrap; }
+  .tut .modal .row > .col .small { padding: 2px 7px; }
+  .tut .pick-player { padding: 3px 12px; font-size: 13px; text-align: left; }
+  .tut-fig { padding: calc(var(--coach-t) + 8px) 8px calc(var(--coach-b) + 4px); }
+  .fig-acts { gap: 6px; }
+  .fig-acts .panel { padding: 6px 10px; }
+  .fig-acts h3 { font-size: 13px; margin: 0; }
+  .fig-act { grid-template-columns: minmax(0, 1fr); font-size: 12.5px; padding: 1px 0; }
+  .fig-act .card { display: none; }
+  .fig-out { padding: 6px 10px; font-size: 12.5px; }
+  .fig-out-row { grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 3px 0; }
+  .fig-out-cards .card { width: 24px !important; }
+}

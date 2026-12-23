@@ -2,8 +2,27 @@
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { Action } from '@/engine/engine';
+import type { LastPlay } from '@/engine/state';
 
 export type Act = (a: Action) => Promise<void>;
+
+/** Set while the tutorial guides the game: it decides what can be clicked and what is shown. */
+export interface Guide {
+  /** The coach, shown in place of the chat on a computer. */
+  panel: React.ReactNode;
+  /** Draw of parties: how much is face up. */
+  reveal: 0 | 1 | 2 | 3;
+  /** The player may act now; otherwise the table is only for looking at. */
+  acting: boolean;
+  /** Show the game's decision dialogs. */
+  dialogs: boolean;
+  /** Only this card can be played, only to these cells. */
+  card?: string;
+  cells?: number[];
+  /** Rival's play kept on the table. */
+  spot: LastPlay | null;
+}
+export const GuideContext = createContext<Guide | null>(null);
 
 /** Seconds left on the current deadline (shared with dialogs). */
 export const SecsContext = createContext<number | null>(null);

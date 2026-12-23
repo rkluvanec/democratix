@@ -113,6 +113,7 @@ export function CardView({
   return (
     <div
       onClick={click}
+      data-card={id ?? undefined}
       className={['card', fill ? 'card-fill' : '', onClick ? 'selectable' : click ? 'zoomable' : '', selected ? 'selected' : '', className ?? '']
         .filter(Boolean)
         .join(' ')}
