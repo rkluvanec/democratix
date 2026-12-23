@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, isValidElement, useCallback, useContext, useMemo, useState, Fragment } from 'react';
+import { useRouter } from 'next/navigation';
 import { DICT } from '@/i18n/dict';
 import { LANGS, LANG_COOKIE, LANG_NAME, PLACEHOLDER, msg, pluralForm, render, type Lang, type Params, type Text } from '@/i18n/text';
 
@@ -10,11 +11,13 @@ export const useLang = () => useContext(LangContext);
 /** The language comes from a cookie, so that already the first page from the server is in it. */
 export function LangProvider({ initial, children }: { initial: Lang; children: React.ReactNode }) {
   const [lang, set] = useState(initial);
+  const router = useRouter();
   const setLang = useCallback((l: Lang) => {
     document.cookie = `${LANG_COOKIE}=${l}; path=/; max-age=31536000; samesite=lax`;
     document.documentElement.lang = l;
     set(l);
-  }, []);
+    router.refresh(); // titles of pages come from the server, also of the prefetched ones
+  }, [router]);
   const value = useMemo(() => ({ lang, setLang }), [lang, setLang]);
   return <LangContext.Provider value={value}>{children}</LangContext.Provider>;
 }
