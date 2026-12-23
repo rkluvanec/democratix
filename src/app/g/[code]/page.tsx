@@ -43,7 +43,16 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
     const n = view.lobby.players.length;
     return (
       <main className="lobby col">
-        <h1>DEMOCRATIX</h1>
+        <div className="lobby-top">
+          <h1>
+            <Link href="/" title="Na hlavnú stránku">
+              DEMOCRATIX
+            </Link>
+          </h1>
+          <Link className="button" href="/">
+            Hlavná stránka
+          </Link>
+        </div>
         <div className="panel col lobby-code">
           <span className="muted">Kód hry</span>
           <span className="code">{view.code}</span>

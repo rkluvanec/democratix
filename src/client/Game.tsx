@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } from '@/engine/cards';
 import type { Action, PlayParams } from '@/engine/engine';
 import { ORIENTATIONS, comboName, spectrum } from '@/engine/orientations';
@@ -848,6 +848,28 @@ function inputKind(c: CardDef): 'cells' | 'target' | 'pick' | 'repeat' | 'none' 
   return 'none';
 }
 
+const CARD_RATIO = 600 / 853;
+/** Computer: the prompt beside the hand would leave too little room for the cards, so it goes above them as a low row. */
+function useStackedHand(cards: number) {
+  const row = useRef<HTMLDivElement>(null);
+  const [stacked, setStacked] = useState(false);
+  useLayoutEffect(() => {
+    const el = row.current;
+    const hand = el?.querySelector<HTMLElement>('.hand');
+    if (!el || !hand) return;
+    const read = () => {
+      const full = cards * ((hand.clientHeight - 12) * CARD_RATIO + 8);
+      const prompt = Math.min(260, Math.max(190, window.innerWidth * 0.17)) + 10;
+      setStacked(el.clientWidth - prompt < full * 0.9);
+    };
+    read();
+    const o = new ResizeObserver(read);
+    o.observe(el);
+    return () => o.disconnect();
+  }, [cards]);
+  return [row, stacked] as const;
+}
+
 function Campaign({
   g,
   me,
@@ -932,6 +954,7 @@ function Campaign({
 
   const spotColor = spot ? playerColor(g.players, spot.player) : '';
   const phone = useContext(PhoneContext);
+  const [row, stacked] = useStackedHand(me?.hand?.length ?? 4);
   const board = (
     <Board
       g={g}
@@ -967,7 +990,7 @@ function Campaign({
         {board}
       </div>
 
-      <div className="hand-row">
+      <div ref={row} className={`hand-row${stacked && !phone ? ' stacked' : ''}`}>
         {phone && (
           <div className="panel action-box">
             <ActionPrompt
