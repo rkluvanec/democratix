@@ -193,13 +193,10 @@ function Party({
         <Traits p={p} />
         {me && !mine && <Relation mine={me} other={p} />}
       </span>
-      <MiniSpectrum combo={p.combo} />
-      <span className="party-mottos">
-        {[p.econ, p.social, p.extra].filter((o) => o !== null).map((o) => (
-          <span key={o}>
-            <strong>{ORIENTATIONS[o].name}:</strong> {tie(ORIENTATIONS[o].motto)}
-          </span>
-        ))}
+      <span className="party-maps">
+        <MiniSpectrum combo={p.combo} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="party-goal-mini" src={goalImage(p.combo)} alt="Cieľová karta" draggable={false} />
       </span>
     </button>
   );
@@ -245,13 +242,13 @@ function Relation({ mine, other }: { mine: PublicPlayer; other: PublicPlayer }) 
   );
 }
 
-/** The 15 board cells where the party can win voters. */
+/** The board in small, as in the campaign: cells outside the party's spectrum are dimmed. */
 export function MiniSpectrum({ combo }: { combo: Combo }) {
   const cells = new Set(spectrum(combo));
   return (
-    <span className="mini-spec" title="Políčka, na ktorých strana získava voličov" style={{ '--edge': comboEdge(combo) } as React.CSSProperties}>
+    <span className="mini-spec" title="Políčka, na ktorých strana získava voličov">
       {Array.from({ length: 25 }, (_, i) => (
-        <span key={i} className={cells.has(i) ? 'in' : ''} />
+        <span key={i} className={cells.has(i) ? '' : 'out'} />
       ))}
     </span>
   );
