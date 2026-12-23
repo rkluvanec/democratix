@@ -17,7 +17,7 @@ const STEFAN = 'c';
 const NINA = 'd';
 const RIVALS = [LUCIA, STEFAN, NINA];
 
-export const CHAPTERS = ['Strany', 'Kampaň', 'Voľby a bodovanie', 'Koalícia', 'Vláda: koalícia', 'Vláda: opozícia', 'Dohraj hru'] as const;
+export const CHAPTERS = ['Strany', 'Kampaň', 'Voľby a body', 'Koalícia', 'Vláda: koalícia', 'Vláda: opozícia', 'Dohraj hru'] as const;
 
 export type Figure =
   | { type: 'goal'; mark?: 'seats' | 'own' | 'gain' | 'lose' | 'spectrum' }
@@ -451,7 +451,7 @@ export const STEPS: Step[] = [
     'Tentoraz môžeš kampaň ukončiť ty. Sľub s hodnotou 3 by ti dal 2 voličov, na plánik sa však zmestí už iba jeden.',
   ], `Zahraj ${cardName(CHURCH)} a umiestni posledného voliča.`, playCard(CHURCH, (s) => ({ cells: freeOf(s, ME).slice(0, 1) }))),
 
-  // ------------------------------------------------------- 2 voľby a bodovanie
+  // ------------------------------------------------------- 2 voľby a body
   read(2, 'election', 'Výsledky volieb', (s) => [
     `Voliči sa zmenili na poslancov. Tvoja strana ich má ${seats(s, ME)}, a teda má aj ${bodov(seats(s, ME))}.`,
     'Pri rovnosti je vyššie strana s menším počtom sľubov. Strana bez jediného poslanca z hry vypadáva.',
