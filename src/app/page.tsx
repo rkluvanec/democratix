@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { api, saveSession } from '@/client/api';
+import { api, loadSession, saveSession } from '@/client/api';
 
 export default function Home() {
   const router = useRouter();
@@ -24,6 +24,9 @@ export default function Home() {
       setBusy(false);
     }
   }
+
+  // Whoever left the room for the home page still has a place in it: joining again would add them twice.
+  const join = () => (loadSession(code) ? router.push(`/g/${code}`) : void run(() => api.join(code, name)));
 
   return (
     <main className="home">
@@ -63,7 +66,7 @@ export default function Home() {
             maxLength={5}
             style={{ flex: 1, minWidth: 0, textTransform: 'uppercase', letterSpacing: 3 }}
           />
-          <button disabled={busy || !name.trim() || code.length !== 5} onClick={() => run(() => api.join(code, name))}>
+          <button disabled={busy || !name.trim() || code.length !== 5} onClick={join}>
             Pripojiť sa
           </button>
         </div>
