@@ -1,13 +1,9 @@
 'use client';
 
-import { createClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, loadSession, type ClientView, type Session } from './api';
+import { supabase } from './supabase';
 import type { Action } from '@/engine/engine';
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPA_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const supabase = SUPA_URL && SUPA_ANON ? createClient(SUPA_URL, SUPA_ANON) : null;
 
 export function useGame(code: string) {
   const [session, setSession] = useState<Session | null>(null);

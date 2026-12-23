@@ -61,6 +61,11 @@ export const LIMITS = {
   /** Lookups of codes that do not exist (guessing codes). */
   miss: { max: 60, window: 600 },
   lobby: { max: 120, window: 600 },
+  /** Own profile: reading it. */
+  me: { max: 240, window: 600 },
+  /** Own profile: nickname changes and deletion. */
+  account: { max: 20, window: 3600 },
+  board: { max: 120, window: 600 },
 } satisfies Record<string, Limit>;
 
 /** Throws 429 when the caller used up `name`'s limit. Fails open if the limit store is unavailable. */

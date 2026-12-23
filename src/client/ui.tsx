@@ -154,6 +154,7 @@ export function Modal({
   minimizable,
   aside,
   wide,
+  narrow,
 }: {
   title: React.ReactNode;
   children: React.ReactNode;
@@ -163,6 +164,7 @@ export function Modal({
   /** Shown in the header on the right (e.g. the countdown). */
   aside?: React.ReactNode;
   wide?: boolean;
+  narrow?: boolean;
 }) {
   const [min, setMin] = useState(false);
   useEffect(() => {
@@ -179,7 +181,7 @@ export function Modal({
     );
   return (
     <div className="modal-back" onClick={onClose}>
-      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+      <div className={`modal${wide ? ' wide' : narrow ? ' narrow' : ''}`} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>{title}</h3>
           <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>

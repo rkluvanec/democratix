@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
 import { Merriweather } from 'next/font/google';
+import { AccountProvider } from '@/client/account';
 import './globals.css';
 
 const merriweather = Merriweather({
@@ -19,7 +20,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await connection();
   return (
     <html lang="sk" className={merriweather.className}>
-      <body>{children}</body>
+      <body>
+        <AccountProvider>{children}</AccountProvider>
+      </body>
     </html>
   );
 }

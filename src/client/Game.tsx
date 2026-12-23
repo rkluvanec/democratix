@@ -8,7 +8,8 @@ import { ORIENTATIONS, comboName, spectrum } from '@/engine/orientations';
 import type { LastPlay, LogEntry, VoteOutcome } from '@/engine/state';
 import { plural, poslanci } from '@/engine/text';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
-import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
+import { deltaClass, signedDelta } from './account';
+import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage, type ClientView } from './api';
 import { BotBadge, Chat } from './Chat';
 import { DrawScreen } from './Draw';
 import { GuideContext, PhoneContext, SecsContext, Timer, tie, useCountdown, usePhone, type Act } from './shared';
@@ -22,6 +23,8 @@ interface Props {
   bots: Record<string, BotLevel>;
   sendChat: ((text: string) => Promise<boolean>) | null;
   spectator?: boolean;
+  /** Ranked game: ratings, and their changes after the end. */
+  ranked?: ClientView['ranked'];
   /** Ended game: return the room to its lobby (null for spectators). */
   onLobby?: (() => Promise<void>) | null;
 }
@@ -127,7 +130,7 @@ function phoneTitle(g: PlayerView): string {
   }
 }
 
-export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onLobby }: Props) {
+export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, ranked, onLobby }: Props) {
   const me = g.players.find((p) => p.id === g.me) ?? null;
   const secs = useCountdown(g.deadline, clockOffset);
   const [zoom, setZoom] = useState<string | null>(null);
@@ -163,7 +166,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
       {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} spot={guide ? guide.spot : queue.current} skipSpot={queue.skip} />}
       {g.phase === 'coalition' && <Coalition g={g} me={me} act={act} />}
       {g.phase === 'government' && <Government g={g} me={me} act={act} acting={acting} />}
-      {g.phase === 'ended' && <Ended g={g} onLobby={onLobby ?? null} />}
+      {g.phase === 'ended' && <Ended g={g} ranked={ranked ?? null} onLobby={onLobby ?? null} />}
     </section>
   );
 
@@ -1994,19 +1997,27 @@ function VoteDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; ac
   );
 }
 
-function Ended({ g, onLobby }: { g: PlayerView; onLobby: (() => Promise<void>) | null }) {
+function Ended({ g, ranked, onLobby }: { g: PlayerView; ranked: ClientView['ranked']; onLobby: (() => Promise<void>) | null }) {
   const sorted = g.players.slice().sort((a, b) => b.points - a.points);
   const [busy, setBusy] = useState(false);
   return (
     <div className="panel center-panel" style={{ justifyContent: 'center', alignItems: 'center' }}>
       <h2>Výsledné poradie</h2>
-      {sorted.map((p, i) => (
-        <div key={p.id} className="row" style={{ fontSize: 24 }}>
-          {i + 1}. <PlayerChip p={p} players={g.players} me={g.me} /> <strong>{p.points} b.</strong>
+      {sorted.map((p) => (
+        <div key={p.id} className="row end-row">
+          {/* Equal points share a place. */}
+          {1 + sorted.filter((x) => x.points > p.points).length}. <PlayerChip p={p} players={g.players} me={g.me} /> <strong>{p.points} b.</strong>
           {g.winners.includes(p.id) && <span className="badge">VÍŤAZ</span>}
+          {ranked?.result?.[p.id] && (
+            <span className="elo-change">
+              {ranked.result[p.id]!.rating} ELO{' '}
+              <strong className={deltaClass(ranked.result[p.id]!.delta)}>{signedDelta(ranked.result[p.id]!.delta)}</strong>
+            </span>
+          )}
         </div>
       ))}
-      <div className="row" style={{ marginTop: 16 }}>
+      {ranked && !ranked.result && <span className="muted">Prepočítava sa ELO…</span>}
+      <div className="row" style={{ marginTop: 16, justifyContent: 'center' }}>
         {onLobby && (
           <button
             className="primary"

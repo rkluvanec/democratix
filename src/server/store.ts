@@ -60,6 +60,19 @@ export interface GameRow {
   state: GameState | null;
   chat: ChatMessage[];
   bots: Record<string, BotMemory>;
+  /** Ranked game (accounts only, changes ELO); null for a friendly one. */
+  ranked: Ranked | null;
+}
+
+export interface Ranked {
+  /** Id under which the running game will be booked; null in the lobby. */
+  match: string | null;
+  /** playerId -> account id. Never sent to clients. */
+  users: Record<string, string>;
+  /** playerId -> rating shown in the lobby. */
+  ratings: Record<string, number>;
+  /** playerId -> change after the game has been booked. */
+  result: Record<string, { delta: number; rating: number }> | null;
 }
 
 export interface Store {
@@ -79,6 +92,7 @@ export function normalize(row: GameRow | null): GameRow | null {
   if (!row) return null;
   row.chat ??= [];
   row.bots ??= {};
+  row.ranked ??= null;
   return row;
 }
 
@@ -137,7 +151,7 @@ class SupabaseStore implements Store {
   async get(code: string) {
     const { data, error } = await this.db
       .from('dx_games')
-      .select('code,version,lobby,tokens,state,chat,bots')
+      .select('code,version,lobby,tokens,state,chat,bots,ranked')
       .eq('code', code)
       .maybeSingle();
     if (error) throw error;
@@ -176,6 +190,7 @@ class SupabaseStore implements Store {
         state: row.state,
         chat: row.chat,
         bots: row.bots,
+        ranked: row.ranked,
         updated_at: new Date().toISOString(),
       })
       .eq('code', row.code)
@@ -192,14 +207,22 @@ class SupabaseStore implements Store {
   }
 }
 
-const g = globalThis as unknown as { __dxStore?: Store };
+const g = globalThis as unknown as { __dxStore?: Store; __dxDb?: SupabaseClient | null };
+
+/** Server-side database client with full rights, or null without Supabase (local dev). */
+export function database(): SupabaseClient | null {
+  if (g.__dxDb === undefined) {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    g.__dxDb = url && key ? createClient(url, key, { auth: { persistSession: false } }) : null;
+  }
+  return g.__dxDb;
+}
 
 export function store(): Store {
   if (!g.__dxStore) {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    g.__dxStore =
-      url && key ? new SupabaseStore(createClient(url, key, { auth: { persistSession: false } })) : new MemoryStore();
+    const db = database();
+    g.__dxStore = db ? new SupabaseStore(db) : new MemoryStore();
   }
   return g.__dxStore;
 }
