@@ -11,6 +11,7 @@ export const BRIEFING_REVEAL_MS = 10_000;
 export const VOTE_REVEAL_MS = 8_000;
 
 export interface Timers {
+  /** The draw of parties: seeing who is who and (3 players) picking the third deck. */
   setupChoice: number;
   campaignTurn: number;
   coalitionPropose: number;
@@ -22,7 +23,7 @@ export interface Timers {
 }
 
 export const DEFAULT_TIMERS: Timers = {
-  setupChoice: 30_000,
+  setupChoice: 60_000,
   campaignTurn: 60_000,
   coalitionPropose: 60_000,
   coalitionVote: 30_000,
@@ -182,6 +183,13 @@ export interface BriefingResult {
   removals: { by: string; target: string; cardId: string; blocked: boolean }[];
 }
 
+/** The draw of parties before the campaign: everybody sees who is who until all players are ready. */
+export interface SetupState {
+  ready: string[];
+  /** When the parties were drawn (clients that come later skip the animation). */
+  at: number;
+}
+
 export type Phase = 'setup' | 'campaign' | 'coalition' | 'government' | 'ended';
 
 export interface LogEntry {
@@ -197,6 +205,8 @@ export interface GameState {
   /** Board cells: owner player id or null. */
   board: (string | null)[];
   deadline: number | null;
+  /** Missing in games saved before the draw step existed. */
+  setup?: SetupState | null;
   campaign: CampaignState | null;
   coalition: CoalitionState | null;
   gov: GovState | null;

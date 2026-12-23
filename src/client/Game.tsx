@@ -1,18 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } from '@/engine/cards';
 import type { Action, PlayParams } from '@/engine/engine';
-import { ORIENTATIONS, comboName, spectrum, type Combo } from '@/engine/orientations';
+import { ORIENTATIONS, comboName, spectrum } from '@/engine/orientations';
 import type { LastPlay, LogEntry, VoteOutcome } from '@/engine/state';
 import { plural, poslanci } from '@/engine/text';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
 import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
 import { BotBadge, Chat } from './Chat';
-import { CardView, ComboBadge, DIR_COLOR, Figure, Modal, PlayerChip, ZoomContext, goalImage, playerColor } from './ui';
-
-type Act = (a: Action) => Promise<void>;
+import { DrawScreen } from './Draw';
+import { PhoneContext, SecsContext, Timer, tie, useCountdown, usePhone, type Act } from './shared';
+import { CardView, ComboBadge, DIR_COLOR, Figure, Modal, PlayerChip, ZoomContext, comboEdge, goalImage, playerColor } from './ui';
 
 interface Props {
   g: PlayerView;
@@ -27,7 +27,6 @@ interface Props {
 }
 
 const PHASE_NAME: Record<string, string> = {
-  setup: 'Príprava pred hrou',
   campaign: 'Predvolebná kampaň',
   coalition: 'Voľby a koalícia',
   government: 'Vládne obdobie',
@@ -48,50 +47,14 @@ const STEP_HINT: Record<string, string> = {
   result: 'Kto ako hlasoval a kto za to získava alebo stráca body.',
 };
 
-/** Seconds left on the current deadline (shared with dialogs). */
-const SecsContext = createContext<number | null>(null);
-
-function useCountdown(deadline: number | null, offset: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(id);
-  }, []);
-  if (deadline === null) return null;
-  return Math.max(0, Math.ceil((deadline - (now + offset)) / 1000));
-}
-
-function Timer({ small }: { small?: boolean }) {
-  const secs = useContext(SecsContext);
-  if (secs === null) return null;
-  return (
-    <span className={`timer${secs <= 10 ? ' low' : ''}`} style={small ? { fontSize: 18, minWidth: 0 } : undefined}>
-      {secs}s
-    </span>
-  );
-}
-
 const byId = (g: PlayerView, id: string) => g.players.find((p) => p.id === id)!;
 const voters = (g: PlayerView, id: string) => g.board.filter((c) => c === id).length;
 const toggle = (arr: number[], i: number) => (arr.includes(i) ? arr.filter((x) => x !== i) : [...arr, i]);
-
-const NB = '\u00a0';
-/**
- * Slovak typography for wrapped text: a one-letter word (v, k, s, z, a, i, o, u) never ends a line,
- * and a number stays on the line of the word next to it ("11 kariet", "ťaháš 1", "6 b.").
- */
-export function tie(text: string): string {
-  return text
-    .replace(/(^|[\s(])([aikosuvzAIKOSUVZ])\s+/g, `$1$2${NB}`)
-    .replace(/(\d)\s+(?=\S)/g, `$1${NB}`)
-    .replace(/(\S)\s+(?=\d+[.,:;!?)…]*(\s|$))/g, `$1${NB}`);
-}
 
 /** Players who are expected to act now, with a short label. */
 function actingPlayers(g: PlayerView): Map<string, string> {
   const m = new Map<string, string>();
   const live = g.players.filter((p) => !p.eliminated);
-  if (g.phase === 'setup') for (const p of g.players) if (p.extraOptions.length && !p.extra) m.set(p.id, 'VYBERÁ');
   if (g.phase === 'campaign') {
     const cs = g.campaign!;
     if (cs.pending) m.set(cs.pending.player, 'VYBERÁ');
@@ -116,7 +79,6 @@ function actingPlayers(g: PlayerView): Map<string, string> {
 
 function statusText(g: PlayerView): string {
   const name = (id: string) => (id === g.me ? 'ty' : byId(g, id).name);
-  if (g.phase === 'setup') return 'Hráči si vyberajú tretiu orientáciu.';
   if (g.phase === 'campaign') {
     const cs = g.campaign!;
     const pend = cs.pending;
@@ -141,22 +103,6 @@ function statusText(g: PlayerView): string {
 // ---------------------------------------------------------------------------
 // Screen
 // ---------------------------------------------------------------------------
-
-/** Phones and narrow windows held upright get their own layout: board, hand and players on one screen, the rest in drawers. */
-const PHONE_QUERY = '(orientation: portrait) and (max-width: 900px)';
-const PhoneContext = createContext(false);
-
-function usePhone() {
-  return useSyncExternalStore(
-    (cb) => {
-      const m = window.matchMedia(PHONE_QUERY);
-      m.addEventListener('change', cb);
-      return () => m.removeEventListener('change', cb);
-    },
-    () => window.matchMedia(PHONE_QUERY).matches,
-    () => false,
-  );
-}
 
 /** Chat messages from others that arrived while the chat drawer was closed. */
 function useUnread(chat: ChatMessage[], me: string | null, open: boolean) {
@@ -210,7 +156,6 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
   );
   const main = (
     <section className="gx-main">
-      {g.phase === 'setup' && <Setup g={g} me={me} act={act} />}
       {g.phase === 'campaign' && <Campaign g={g} me={me} act={act} spot={queue.current} skipSpot={queue.skip} />}
       {g.phase === 'coalition' && <Coalition g={g} me={me} act={act} />}
       {g.phase === 'government' && <Government g={g} me={me} act={act} acting={acting} />}
@@ -222,7 +167,9 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
     <SecsContext.Provider value={secs}>
       <ZoomContext.Provider value={setZoom}>
         <PhoneContext.Provider value={phone}>
-          {phone ? (
+          {g.phase === 'setup' ? (
+            <DrawScreen g={g} me={me} act={act} bots={bots} clockOffset={clockOffset} side={chatPanel} />
+          ) : phone ? (
             <div className="gx phone">
               <header className="panel gx-top">
                 <div className="col" style={{ gap: 0, minWidth: 0 }}>
@@ -377,14 +324,6 @@ function IconChat() {
   );
 }
 
-/** Bottom edge of a phone chip: the party's direction colour(s); a centrist axis adds none. */
-function comboEdge(c: Combo): string {
-  const cols = [c.social, c.econ].filter((d) => d !== 'CE' && d !== 'US').map((d) => DIR_COLOR[d]);
-  if (cols.length === 0) return 'var(--grey)';
-  if (cols.length === 1) return cols[0]!;
-  return `linear-gradient(90deg, ${cols[0]} 0 50%, ${cols[1]} 50% 100%)`;
-}
-
 /** Phone: one compact chip per player; tap opens the full list. */
 function PlayerStrip({
   g,
@@ -397,7 +336,7 @@ function PlayerStrip({
   acting: Map<string, string>;
   onOpen: () => void;
 }) {
-  const campaign = g.phase === 'campaign' || g.phase === 'setup';
+  const campaign = g.phase === 'campaign';
   return (
     <button className="pstrip" onClick={onOpen} aria-label="Zobraziť hráčov">
       {g.players.map((p) => {
@@ -465,7 +404,7 @@ function YearTrack({ year }: { year: number }) {
 // ---------------------------------------------------------------------------
 
 function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotLevel>; acting: Map<string, string> }) {
-  const campaign = g.phase === 'campaign' || g.phase === 'setup';
+  const campaign = g.phase === 'campaign';
   return (
     <div className={`panel players${g.players.length >= 5 ? " many" : ""}${campaign ? " camp" : ""}`}>
       {g.players.map((p) => {
@@ -769,37 +708,6 @@ function usePlayQueue(plays: LastPlay[] | undefined, me: string | null) {
     return () => clearTimeout(t);
   }, [current]);
   return { current, skip: () => setQueue((q) => q.slice(1)) };
-}
-
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
-function Setup({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
-  const choosing = me && me.extraOptions.length > 0 && !me.extra;
-  return (
-    <div className="panel center-panel">
-      <h3>Príprava</h3>
-      <span className="muted">Hráte v troch, každý si vyberá tretiu orientáciu a dostane aj jej balíček kariet.</span>
-      {g.players.map((p) => (
-        <span key={p.id}>
-          <PlayerChip p={p} players={g.players} me={g.me} /> {p.extra ? `· ${ORIENTATIONS[p.extra].name}` : '· vyberá…'}
-        </span>
-      ))}
-      {choosing && (
-        <Modal title="Vyber si tretiu orientáciu" minimizable aside={<Timer small />}>
-          <div className="row" style={{ alignItems: 'flex-start' }}>
-            {me.extraOptions.map((o) => (
-              <div key={o} className="col" style={{ alignItems: 'center' }}>
-                <CardView src={`/cards/${o}/0.webp`} width={170} onClick={() => act({ type: 'chooseExtra', orientation: o })} />
-                <button onClick={() => act({ type: 'chooseExtra', orientation: o })}>{ORIENTATIONS[o].name}</button>
-              </div>
-            ))}
-          </div>
-        </Modal>
-      )}
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------

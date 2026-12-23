@@ -217,7 +217,8 @@ function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur
       };
     }
     case 'ready': {
-      const g = s.gov!;
+      const g = s.gov;
+      if (!g) return null; // ready after the draw of parties: nothing to think about
       if (mem.helpYear === g.year || idle(s, pid) <= 0) return null;
       const me = s.players.find((p) => p.id === pid)!;
       const helps = Object.values(g.promises)

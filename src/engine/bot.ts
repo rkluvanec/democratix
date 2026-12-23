@@ -67,7 +67,8 @@ export function botAction(s: GameState, pid: string, rand: () => number = Math.r
   const pick = <T>(a: T[]) => a[Math.floor(rand() * a.length)]!;
   switch (s.phase) {
     case 'setup':
-      return p.extraOptions.length ? { type: 'chooseExtra', orientation: pick(p.extraOptions) } : null;
+      if (p.extraOptions.length) return { type: 'chooseExtra', orientation: pick(p.extraOptions) };
+      return s.setup?.ready.includes(pid) ? null : { type: 'ready', ready: true };
     case 'campaign': {
       const cs = s.campaign!;
       const pend = cs.pending;

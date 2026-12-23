@@ -246,6 +246,8 @@ h3 { font-size: 16px; }
   .goal { flex: 0 0 auto; height: 220px; }
   .fill-panel { flex: 0 0 auto; height: 340px; }
   .card-dialog { grid-template-columns: 1fr; }
+  .gx.draw { grid-template-columns: 1fr; }
+  .draw:not(.phone) .parties { height: 520px; }
 }
 .prow > * { min-width: 0; }
 .prow .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -368,3 +370,69 @@ h3 { font-size: 16px; }
   .modal-body { padding: 12px; }
   .modal-foot { padding: 10px 12px; }
 }
+
+/* ---------------------------------------------------------------------------
+   Draw of parties: one column per player (rows on a phone)
+   ------------------------------------------------------------------------- */
+.gx.draw { grid-template-columns: minmax(0, 1fr) clamp(250px, 21vw, 340px); }
+.draw-ready { flex-wrap: nowrap; gap: 12px; }
+.parties { min-height: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 10px; }
+.party { container: party / size; position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; gap: clamp(6px, 1.4vh, 14px); padding: 10px 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); font-weight: 400; text-align: left; line-height: 1.35; }
+.party:hover:not(:disabled) { background: color-mix(in srgb, var(--pc) 10%, var(--panel)); color: var(--text); }
+.party:disabled { opacity: 1; }
+.party.mine { border: 2px solid var(--pc); box-shadow: 0 0 18px color-mix(in srgb, var(--pc) 30%, transparent); }
+.party::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--edge); opacity: 0; transition: opacity .5s; }
+.party.known::after { opacity: 1; }
+.party-who { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 2px 6px; font-size: 15px; }
+.party-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.party-tag { grid-column: 2; line-height: 1.2; }
+.party-tag .badge { font-size: 10px; }
+.party-cards { display: flex; justify-content: center; gap: 8px; }
+.party-cards .flip { width: min(calc((100cqw - 20px - (var(--k) - 1) * 8px) / var(--k)), calc(36cqh * 600 / 853)); }
+.flip { flex: 0 0 auto; display: block; aspect-ratio: 600 / 853; perspective: 900px; }
+.flip-in { display: block; position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .6s ease-in-out var(--d, 0ms); }
+.flip.up .flip-in { transform: rotateY(180deg); }
+.flip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 6%/4.2%; backface-visibility: hidden; }
+.flip .face { transform: rotateY(180deg); }
+.party-info { display: flex; flex-direction: column; gap: clamp(5px, 1.2vh, 12px); font-size: clamp(12px, 1.7cqh, 15px); opacity: 0; transition: opacity .5s; min-width: 0; }
+.party.known .party-info, .party.known .mini-spec, .party.known .party-mottos { opacity: 1; }
+.party-name { font-size: clamp(13px, 7.6cqw, 24px); font-weight: 900; line-height: 1.15; text-wrap: balance; }
+.traits { display: flex; flex-direction: column; gap: clamp(4px, 1cqh, 9px); }
+.trait { display: block; }
+.trait-label { display: block; font-size: .85em; }
+.trait-dirs { display: grid; grid-template-columns: 9px minmax(0, 1fr); gap: 6px; }
+.trait-dirs > span { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; }
+.relation { display: flex; flex-direction: column; gap: 1px; font-weight: 700; }
+.party-mottos { display: flex; flex-direction: column; gap: 6px; font-size: clamp(11px, 1.55cqh, 14px); color: var(--muted); opacity: 0; transition: opacity .5s; }
+.party-mottos strong { color: var(--text); }
+.mini-spec { align-self: center; flex: 0 0 auto; width: min(64cqw, 25cqh); aspect-ratio: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; opacity: 0; transition: opacity .5s; background: var(--edge); }
+.mini-spec > span { background: #232327; box-shadow: 0 0 0 1px var(--panel); }
+.mini-spec > span.in { background: none; }
+@container party (max-height: 590px) { .party-mottos { display: none; } }
+@container party (max-width: 175px) and (min-height: 300px) { .party-who strong { white-space: normal; } }
+.party-goal { width: 100%; max-height: 44dvh; object-fit: contain; border-radius: 10px; }
+.party-deck { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+@media (prefers-reduced-motion: reduce) { .flip-in, .party-info, .mini-spec, .party-mottos, .party::after { transition: none; } }
+
+.gx.draw.phone .parties { flex: 1 1 0; display: flex; flex-direction: column; gap: 5px; }
+.draw.phone .party { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); column-gap: 10px; row-gap: 2px; padding: 5px 8px 9px; }
+.draw.phone .party-cards { grid-row: 1 / 3; align-self: center; gap: 4px; }
+.draw.phone .party-cards .flip { width: min(calc((44cqw - (var(--k) - 1) * 4px) / var(--k)), calc((100cqh - 16px) * 600 / 853)); }
+.draw.phone .party-who { font-size: 13px; grid-column: 2 / 4; display: flex; min-width: 0; }
+.draw.phone .party-tag { flex: 0 0 auto; }
+.draw.phone .party-tag .badge { font-size: 9px; padding: 0 5px; }
+.draw.phone .party-info { font-size: 11.5px; gap: 3px; line-height: 1.3; }
+.draw.phone .traits { gap: 1px; }
+.draw.phone .trait-label { display: none; }
+.draw.phone .trait-dirs { gap: 5px; }
+.draw.phone .trait-dirs > span { gap: 0 6px; }
+.draw.phone .party-name { font-size: 14px; }
+.draw.phone .relation, .draw.phone .party-mottos { display: none; }
+.draw.phone .mini-spec { margin: 0; align-self: center; width: min(16cqw, 46cqh); gap: 1px; }
+.draw.phone .party::after { height: 4px; }
+.draw.phone .draw-ready { flex: 0 0 auto; justify-content: space-between; padding: 0 4px; }
+.draw.phone .draw-ready button { padding: 9px 22px; }
+@media (max-width: 600px) { .party-deck { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container party (min-height: 130px) { .draw.phone .relation { display: flex; } }
+@container party (max-width: 330px) { .draw.phone .mini-spec { display: none; } }

@@ -6,7 +6,7 @@ Online verzia spoločenskej hry Democratix (3–5 hráčov, real-time, lobby s k
 - `src/engine/` – herný engine (čisté funkcie, deterministické RNG, testy).
   - `orientations.ts` – orientácie, farby, spektrá na pláne 5×5, cieľové karty.
   - `cards.ts` – všetkých 80 kariet (10 balíčkov × 8) s textom a interným efektom.
-  - `engine.ts` – príprava, kampaň, voľby, koalícia, vládne obdobie (výbory, brífing, grémium, hlasovanie), časovače.
+  - `engine.ts` – žrebovanie strán (všetci vidia, kto je kto, kým nie sú pripravení, max. 60 s), kampaň, voľby, koalícia, vládne obdobie (výbory, brífing, grémium, hlasovanie), časovače.
   - `view.ts` – pohľad pre hráča (skryté karty v ruke, lícom dolu položené opozičné karty, hlasy).
   - `bot.ts` – náhodný bot (testy).
   - `strategy.ts` – heuristický bot so štýlmi hry (Budovateľ, Expert, Ľahký…), kandidáti ťahov pre AI hráčov.

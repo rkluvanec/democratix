@@ -151,7 +151,8 @@ export class StrategyBot {
     }
     switch (s.phase) {
       case 'setup':
-        return p.extraOptions.length ? { type: 'chooseExtra', orientation: this.pickExtra(p) } : null;
+        if (p.extraOptions.length) return { type: 'chooseExtra', orientation: this.pickExtra(p) };
+        return s.setup?.ready.includes(pid) ? null : { type: 'ready', ready: true };
       case 'campaign':
         return this.campaign(s, p);
       case 'coalition':

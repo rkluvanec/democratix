@@ -22,6 +22,14 @@ export function playerColor(players: { id: string }[], id: string | null | undef
   return FIGURE_COLORS[i] ?? '#888';
 }
 
+/** The party's direction colour(s) as a background; a centrist axis adds none. */
+export function comboEdge(c: Combo): string {
+  const cols = [c.social, c.econ].filter((d) => d !== 'CE' && d !== 'US').map((d) => DIR_COLOR[d]);
+  if (cols.length === 0) return 'var(--grey)';
+  if (cols.length === 1) return cols[0]!;
+  return `linear-gradient(90deg, ${cols[0]} 0 50%, ${cols[1]} 50% 100%)`;
+}
+
 export const goalImage = (c: Combo) => `/goals/${comboKey(c)}.webp`;
 export const cardImage = (id: string | null | undefined) => (id && CARD_BY_ID[id]?.image) || '/ui/back.webp';
 
