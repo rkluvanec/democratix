@@ -9,6 +9,12 @@ import { viewFor } from './view';
 
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `Hráč ${i + 1}` }));
 
+/** A game after the draw of parties, at the start of the campaign. */
+const started = (n: number, seed: number): GameState => {
+  const g = createGame(players(n), { seed });
+  return tick(g, g.deadline!);
+};
+
 /** Run bots until the game ends; returns final state. */
 function playOut(s: GameState, seed: number, useTimeouts = false): GameState {
   const r = { rng: seed };
@@ -79,9 +85,51 @@ describe('setup', () => {
       expect(p.hand).toHaveLength(4);
     }
   });
-  it('4-5 players start campaign immediately', () => {
-    const g = createGame(players(4), { seed: 3 });
+  it('shows the drawn parties until everybody is ready', () => {
+    for (const n of [4, 5]) {
+      let g = createGame(players(n), { seed: 3, now: 1000 });
+      expect(g.phase).toBe('setup');
+      expect(g.deadline).toBe(1000 + g.timers.setupChoice);
+      for (const p of g.players) {
+        expect(g.phase).toBe('setup');
+        expect(p.hand).toHaveLength(0);
+        g = apply(g, p.id, { type: 'ready', ready: true }, 2000);
+      }
+      expect(g.phase).toBe('campaign');
+      for (const p of g.players) expect(p.hand).toHaveLength(4);
+    }
+  });
+  it('a player who is ready may change their mind, and only then', () => {
+    let g = createGame(players(4), { seed: 3 });
+    g = apply(g, 'p0', { type: 'ready', ready: true }, 0);
+    g = apply(g, 'p0', { type: 'ready', ready: true }, 0);
+    expect(g.setup!.ready).toEqual(['p0']);
+    g = apply(g, 'p0', { type: 'ready', ready: false }, 0);
+    expect(g.setup!.ready).toEqual([]);
+    expect(() => apply(g, 'p0', { type: 'vote', yes: true }, 0)).toThrow(GameError);
+  });
+  it('3 players must pick their third deck before they are ready', () => {
+    let g = createGame(players(3), { seed: 7 });
+    const choosing = g.players.find((p) => p.extraOptions.length > 1)!;
+    expect(() => apply(g, choosing.id, { type: 'ready', ready: true }, 0)).toThrow('tretiu orientáciu');
+    g = apply(g, choosing.id, { type: 'chooseExtra', orientation: choosing.extraOptions[1]! }, 0);
+    g = apply(g, choosing.id, { type: 'ready', ready: true }, 0);
+    expect(g.setup!.ready).toEqual([choosing.id]);
+  });
+  it('continues a game that was saved before the draw step existed', () => {
+    let g = createGame(players(3), { seed: 7 });
+    delete g.setup;
+    g = apply(g, 'p0', { type: g.players[0]!.extraOptions.length ? 'chooseExtra' : 'ready', orientation: g.players[0]!.extraOptions[0], ready: true } as Action, 0);
+    g = tick(g, g.deadline!);
     expect(g.phase).toBe('campaign');
+  });
+  it('a model game can fix the parties', () => {
+    const g = createGame(players(3), { draws: [
+      { econ: 'individualisti', social: 'humanisti' },
+      { econ: 'centristi', social: 'nacionalisti' },
+      { econ: 'socialisti', social: 'umierneni' },
+    ] });
+    expect(g.players.map((p) => comboKey(p.combo))).toEqual(['R-P', 'CE-K', 'L-US']);
   });
 });
 
@@ -93,7 +141,7 @@ describe('goal scoring', () => {
 
 describe('campaign', () => {
   it('rejects playing out of turn and discarding a playable card', () => {
-    const g = createGame(players(4), { seed: 11 });
+    const g = started(4, 11);
     const cur = g.players[g.campaign!.current]!;
     const other = g.players.find((p) => p.id !== cur.id)!;
     expect(() => apply(g, other.id, { type: 'discard', cardId: other.hand[0]! }, 0)).toThrow(GameError);
@@ -101,7 +149,7 @@ describe('campaign', () => {
     if (promise) expect(() => apply(g, cur.id, { type: 'discard', cardId: cur.hand[0]! }, 0)).toThrow(/Musíš zahrať/);
   });
   it('records the last play with its changed cells for everybody', () => {
-    let g = createGame(players(4), { seed: 11 });
+    let g = started(4, 11);
     const cur = g.players[g.campaign!.current]!;
     const a = botAction(g, cur.id)!;
     g = apply(g, cur.id, a, 0);
@@ -114,7 +162,7 @@ describe('campaign', () => {
     expect(viewFor(g, 'p1').campaign!.plays).toEqual([lp]);
   });
   it('draws one card at the end of every turn, whatever the hand size', () => {
-    const g = structuredClone(createGame(players(4), { seed: 11 }));
+    const g = structuredClone(started(4, 11));
     const ci = g.campaign!.current;
     const cur = g.players[ci]!;
     cur.hand.push(...cur.deck.splice(0, 2));
@@ -125,7 +173,7 @@ describe('campaign', () => {
     expect(g2.players[ci]!.deck).toHaveLength(deck - 1);
   });
   it('a player with an empty hand only draws and the turn passes on', () => {
-    const g = structuredClone(createGame(players(4), { seed: 11 }));
+    const g = structuredClone(started(4, 11));
     const ci = g.campaign!.current;
     const ni = (ci + 1) % 4;
     const next = g.players[ni]!;
@@ -164,7 +212,7 @@ describe('full game with bots', () => {
 
 function govState(): GameState {
   // Bring a 4-player game to government with known seats.
-  let s = createGame(players(4), { seed: 5 });
+  let s = started(4, 5);
   s = structuredClone(s);
   const seats = [5, 4, 3, 3];
   s.players.forEach((p, i) => {
@@ -352,7 +400,7 @@ describe('voting', () => {
 
 describe('view', () => {
   it('hides other hands and face-down cards', () => {
-    const g = createGame(players(4), { seed: 9 });
+    const g = started(4, 9);
     const v = viewFor(g, 'p0');
     expect(v.players[0]!.hand).toBeDefined();
     expect(v.players[1]!.hand).toBeUndefined();

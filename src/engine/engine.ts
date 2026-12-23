@@ -207,17 +207,25 @@ function extraOptionsFor(econ: OrientationId, social: OrientationId): Orientatio
 
 export function createGame(
   players: NewPlayer[],
-  opts: { seed?: number; now?: number; timers?: Partial<Timers> } = {},
+  opts: {
+    seed?: number;
+    now?: number;
+    timers?: Partial<Timers>;
+    /** Fixed parties instead of a random draw (the tutorial's model game). */
+    draws?: { econ: OrientationId; social: OrientationId }[];
+  } = {},
 ): GameState {
   if (players.length < 3 || players.length > 5) fail('Hrá 3 až 5 hráčov');
   const now = opts.now ?? 0;
+  const timers = { ...DEFAULT_TIMERS, ...opts.timers };
   const s: GameState = {
     phase: 'setup',
     rng: opts.seed ?? Math.floor(Math.random() * 2 ** 31),
-    timers: { ...DEFAULT_TIMERS, ...opts.timers },
+    timers,
     players: [],
     board: Array(CELL_COUNT).fill(null),
-    deadline: null,
+    deadline: now + timers.setupChoice,
+    setup: { ready: [], at: now },
     campaign: null,
     coalition: null,
     gov: null,
@@ -225,7 +233,7 @@ export function createGame(
     seq: 0,
     log: [],
   };
-  const draws = drawOrientations(s, players.length);
+  const draws = opts.draws ?? drawOrientations(s, players.length);
   s.players = players.map((np, i) => {
     const d = draws[i]!;
     const combo = comboOf(d.econ, d.social);
@@ -257,9 +265,19 @@ export function createGame(
   for (const p of s.players) {
     if (p.extraOptions.length === 1) chooseExtra(s, p, p.extraOptions[0]!, now);
   }
-  maybeStartCampaign(s, now);
-  if (s.phase === 'setup') s.deadline = now + s.timers.setupChoice;
   return s;
+}
+
+/** Everybody saw the parties (and has a third deck in a 3-player game): the campaign may start. */
+function setupAction(s: GameState, p: PlayerState, a: Action, now: number) {
+  const st = (s.setup ??= { ready: [], at: now });
+  if (a.type === 'chooseExtra') chooseExtra(s, p, a.orientation, now);
+  else if (a.type === 'ready') {
+    if (a.ready && p.extraOptions.length) fail('Najprv si vyber tretiu orientáciu');
+    st.ready = st.ready.filter((id) => id !== p.id);
+    if (a.ready) st.ready.push(p.id);
+  } else fail('Neplatná akcia');
+  if (s.players.every((x) => st.ready.includes(x.id))) startCampaign(s, now);
 }
 
 function chooseExtra(s: GameState, p: PlayerState, o: OrientationId, now: number) {
@@ -269,8 +287,8 @@ function chooseExtra(s: GameState, p: PlayerState, o: OrientationId, now: number
   log(s, now, `${p.name} si berie tretí balíček: ${ORIENTATIONS[o].name}`);
 }
 
-function maybeStartCampaign(s: GameState, now: number) {
-  if (s.players.some((p) => p.extraOptions.length > 0)) return;
+function startCampaign(s: GameState, now: number) {
+  s.setup = null;
   for (const p of s.players) buildDeck(s, p);
   s.phase = 'campaign';
   s.campaign = { current: randInt(s, s.players.length), dir: 1, pending: null, nextOverride: null, drawn: false };
@@ -1087,9 +1105,7 @@ export function apply(state: GameState, playerId: string, action: Action, now: n
   if (p.eliminated) fail('Už nehráš');
   switch (s.phase) {
     case 'setup':
-      if (a.type !== 'chooseExtra') return fail('Neplatná akcia');
-      chooseExtra(s, p, a.orientation, now);
-      maybeStartCampaign(s, now);
+      setupAction(s, p, a, now);
       break;
     case 'campaign':
       campaignAction(s, p, a, now);
@@ -1120,7 +1136,7 @@ export function tick(state: GameState, now: number): GameState {
     switch (s.phase) {
       case 'setup':
         for (const p of s.players) if (p.extraOptions.length) chooseExtra(s, p, pick(s, p.extraOptions), at);
-        maybeStartCampaign(s, at);
+        startCampaign(s, at);
         break;
       case 'campaign':
         campaignTimeout(s, at);

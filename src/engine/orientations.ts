@@ -24,19 +24,31 @@ export interface Orientation {
   dir: Dir;
   /** Base orientations are the only ones drawn in a 3-player game. */
   base: boolean;
+  /** Motto printed on the orientation card. */
+  motto: string;
 }
 
 export const ORIENTATIONS: Record<OrientationId, Orientation> = {
-  socialisti: { id: 'socialisti', name: 'Socialisti', axis: 'econ', dir: 'L', base: true },
-  kolektivisti: { id: 'kolektivisti', name: 'Kolektivisti', axis: 'econ', dir: 'L', base: false },
-  centristi: { id: 'centristi', name: 'Centristi', axis: 'econ', dir: 'CE', base: true },
-  individualisti: { id: 'individualisti', name: 'Individualisti', axis: 'econ', dir: 'R', base: true },
-  kapitalisti: { id: 'kapitalisti', name: 'Kapitalisti', axis: 'econ', dir: 'R', base: false },
-  nacionalisti: { id: 'nacionalisti', name: 'Nacionalisti', axis: 'social', dir: 'K', base: true },
-  teokrati: { id: 'teokrati', name: 'Teokrati', axis: 'social', dir: 'K', base: false },
-  umierneni: { id: 'umierneni', name: 'Umiernení', axis: 'social', dir: 'US', base: true },
-  humanisti: { id: 'humanisti', name: 'Humanisti', axis: 'social', dir: 'P', base: true },
-  futuristi: { id: 'futuristi', name: 'Futuristi', axis: 'social', dir: 'P', base: false },
+  socialisti: { id: 'socialisti', name: 'Socialisti', axis: 'econ', dir: 'L', base: true,
+    motto: 'Veríme, že štát by mal zabezpečiť základné potreby všetkých a spravodlivo prerozdeľovať bohatstvo.' },
+  kolektivisti: { id: 'kolektivisti', name: 'Kolektivisti', axis: 'econ', dir: 'L', base: false,
+    motto: 'Presadzujeme spoločné vlastníctvo a komunitnú spoluprácu, lebo solidarita je dôležitejšia než súťaž.' },
+  centristi: { id: 'centristi', name: 'Centristi', axis: 'econ', dir: 'CE', base: true,
+    motto: 'Veríme v rovnováhu štátu a trhu, chceme spojiť efektívne hospodárenie so sociálnou ochranou.' },
+  individualisti: { id: 'individualisti', name: 'Individualisti', axis: 'econ', dir: 'R', base: true,
+    motto: 'Chceme ekonomickú slobodu, lebo veríme, že každý má právo rozhodovať o svojom majetku.' },
+  kapitalisti: { id: 'kapitalisti', name: 'Kapitalisti', axis: 'econ', dir: 'R', base: false,
+    motto: 'Veríme, že trh a súkromné podnikanie prirodzene vedú k rastu a zvyšovaniu životnej úrovne.' },
+  nacionalisti: { id: 'nacionalisti', name: 'Nacionalisti', axis: 'social', dir: 'K', base: true,
+    motto: 'Chránime národnú kultúru a suverenitu, lebo veríme, že národ má právo brániť svoju identitu.' },
+  teokrati: { id: 'teokrati', name: 'Teokrati', axis: 'social', dir: 'K', base: false,
+    motto: 'Chceme, aby bola spoločnosť postavená na náboženských hodnotách, ktoré ju ochraňujú.' },
+  umierneni: { id: 'umierneni', name: 'Umiernení', axis: 'social', dir: 'US', base: true,
+    motto: 'Vyvažujeme tradície s modernými hodnotami tak, aby neohrozili stabilitu spoločnosti.' },
+  humanisti: { id: 'humanisti', name: 'Humanisti', axis: 'social', dir: 'P', base: true,
+    motto: 'Veríme v rovnosť všetkých ľudí, občianske práva a otvorenú, tolerantnú spoločnosť.' },
+  futuristi: { id: 'futuristi', name: 'Futuristi', axis: 'social', dir: 'P', base: false,
+    motto: 'Chceme modernizovať spoločnosť cez vedu, inovácie a efektívne riešenia namiesto ideológií.' },
 };
 
 export const ECON_IDS = Object.values(ORIENTATIONS).filter((o) => o.axis === 'econ').map((o) => o.id);

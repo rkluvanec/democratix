@@ -8,7 +8,8 @@ const players = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}
 
 /** 4-player campaign with p0 on turn and a controlled hand. */
 function setup(hand: string[], mutate?: (s: GameState) => void): GameState {
-  const s = structuredClone(createGame(players(4), { seed: 42 }));
+  const drawn = createGame(players(4), { seed: 42 });
+  const s = tick(drawn, drawn.deadline!);
   s.campaign!.current = 0;
   s.campaign!.dir = 1;
   s.players[0]!.hand = hand.slice();
