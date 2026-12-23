@@ -481,6 +481,7 @@ a.button.primary { background: #fff; color: #000; }
 .coach-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; font-size: clamp(14px, 1.15vw, 18px); animation: fadeIn .25s ease-out; }
 .coach-body h3 { font-size: 1.25em; margin: 0; }
 .coach-body p { margin: 0; }
+.coach-body .coach-move { padding-left: 10px; border-left: 3px solid #3fd0d4; animation: fadeIn .4s ease-out; }
 .coach-task { flex: 0 0 auto; padding: 8px 12px; border-radius: 10px; background: #3fd0d4; color: #000; font-weight: 700; font-size: 14px; }
 .coach-error { flex: 0 0 auto; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--red); background: #3a0b0d; font-size: 13px; }
 .coach-foot { flex: 0 0 auto; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

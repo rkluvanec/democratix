@@ -452,7 +452,7 @@ export class StrategyBot {
   }
 
   /** Whether my promise would pass if it reached the vote. */
-  private wouldPass(s: GameState, pr: PromiseState): boolean {
+  wouldPass(s: GameState, pr: PromiseState): boolean {
     const yes = activeP(s).reduce((acc, x) => acc + (this.predictVote(s, x, pr) ? x.seats : 0), 0);
     return yes >= majority(s);
   }
