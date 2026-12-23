@@ -18,6 +18,7 @@ Online verzia spoločenskej hry Democratix (3–5 hráčov, real-time, lobby s k
 
 - `graphics/` – zdrojová grafika (PNG s orezovými značkami): `cards/<orientácia>/0-8.png` (0 = karta orientácie), `goals/<ekon>-<spol>.png`, `board/`, `ui/`.
 - `public/` – optimalizované WebP pre web (orezané). Generuje sa z `graphics/`.
+- `graphics/blank/` a `public/blank/` – tie isté karty, cieľové karty, hlasovacie karty a plán bez textu (podklad pre texty v rôznych jazykoch). Gradienty panelov sú obnovené presne; kresba pod písmenami nadpisov je domaľovaná modelom LaMa, inak sa obrázky od originálov nelíšia. Čísla hodnoty sľubu ostali.
 
 ## Predpoklady (treba potvrdiť)
 - „Ľubovoľný hráč“ na karte zahŕňa aj seba, „iný hráč“ nie.
