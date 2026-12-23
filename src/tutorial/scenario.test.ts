@@ -9,7 +9,7 @@ import {
   STEPS,
   act,
   back,
-  easyMove,
+  choose,
   finishStep,
   flush,
   hint,
@@ -17,19 +17,25 @@ import {
   jump,
   move,
   next,
+  openTurn,
+  passTurn,
   playToEnd,
   pointSources,
-  setRoles,
   startRun,
   stepOf,
+  textOf,
   waitsForClock,
+  watchTurn,
   type Run,
 } from './scenario';
 
 const NOW = 1_000_000;
 const me = (r: Run) => r.s.players.find((p) => p.id === ME)!;
 /** All texts of the current step. */
-const read = (r: Run) => [stepOf(r).title(r.s), ...stepOf(r).body(r.s), stepOf(r).task?.(r.s) ?? ''].join('\n');
+const read = (r: Run) => {
+  const x = textOf(r);
+  return [x.title, ...x.lines, ...x.body, stepOf(r).task?.(r.s) ?? ''].join('\n');
+};
 const at = (id: string) => jump(NOW, (st) => st.id === id);
 
 describe('tutorial script', () => {
@@ -60,6 +66,38 @@ describe('tutorial script', () => {
     // Every way of scoring is explained before the first decision of the government part.
     const order = STEPS.map((st) => st.id);
     for (const id of ['goal-own', 'goal-gain', 'goal-lose', 'goal-opposition']) expect(order.indexOf(id)).toBeLessThan(order.indexOf('propose'));
+  });
+
+  it('shows every move of a rival on its own and explains it', () => {
+    let r = startRun(NOW);
+    const turns: string[] = [];
+    while (r.i < STEPS.length - 1) {
+      const st = stepOf(r);
+      for (let k = 0; r.queue.length; k++) {
+        const before = r;
+        expect(textOf(r).title).not.toBe('');
+        r = flush(r);
+        const plays = (r.s.campaign?.plays?.at(-1)?.id ?? 0) - (before.s.campaign?.plays?.at(-1)?.id ?? 0);
+        // One card or one line at a time; only votes, which are secret, are cast together.
+        if (st.spot && r.s.campaign) expect([k, plays], st.id).toEqual([0, 1]);
+        if (st.who && !st.spot) expect(r.lines.length - before.lines.length, st.id).toBeLessThanOrEqual(1);
+      }
+      if (st.who) {
+        turns.push(st.id);
+        const x = textOf(r);
+        expect(x.body.length + x.lines.length, st.id).toBeGreaterThan(0);
+        if (!st.spot) expect(x.lines.length, st.id).toBeGreaterThan(0);
+      }
+      r = next(finishStep(r));
+    }
+    // Four rounds of the campaign, the committees of two years and the critics.
+    expect(turns).toEqual([
+      ...[1, 2, 3, 4].flatMap((n) => ['b', 'c', 'd'].map((p) => p + n)),
+      ...['b-place', 'c-place', 'd-place', 'c-critic', 'd-critic', 'b-place2', 'c-place2', 'd-place2'],
+    ]);
+    const lines = (id: string) => textOf(at(id)).lines;
+    expect(lines('b-place')[0]).toBe('Prijíma tvojho poslanca na sľub Zrušenie štátnej zdravotnej poisťovne (1 z 3).');
+    expect(lines('d-critic')).toEqual(['Odstraňuje tvojho poslanca z Luciinho sľubu Zrušenie štátnej zdravotnej poisťovne.']);
   });
 
   it('keeps the player from playing anything else than the step asks for', () => {
@@ -105,26 +143,43 @@ describe('tutorial script', () => {
     }
   });
 
-  it('plays the free years to the end in both roles, with advice for every moment', () => {
+  it('plays the free years to the end in both roles, with every turn of a rival explained', () => {
     const start = at('free');
+    const kinds = new Set<string>();
     for (const role of ['coalition', 'opposition'] as const)
       for (let seed = 1; seed <= 25; seed++) {
         const rng = { rng: seed };
         const mine = new StrategyBot(STYLES.easy!, () => nextRandom(rng));
-        let r = move(start, { set: (s) => setRoles(s, role) });
+        let r = choose(start, role);
+        const seen = new Set<string>();
         let n = 0;
         while (r.s.phase !== 'ended') {
           expect(n++, `${role} ${seed} ${r.s.gov!.step}`).toBeLessThan(400);
+          if (r.turn) {
+            const before = r;
+            r = r.turn.over ? passTurn(r) : watchTurn(r);
+            if (before.turn!.over) continue;
+            // Nothing happens unseen: every move adds a line (an answer joins the offer), and the phase waits for the player.
+            const [was, is] = [before.turn!.lines, r.turn!.lines];
+            expect(is.length === was.length + 1 || (is.length === was.length && is.join().length > was.join().length)).toBe(true);
+            expect(is.length).toBeLessThanOrEqual(6);
+            expect(r.s.gov!.step).toBe(before.s.gov!.step);
+            expect(r.turn!.lines.join()).not.toMatch(/undefined|NaN|null/);
+            if (r.turn!.over && r.turn!.by && r.s.gov!.step === 'committees') seen.add(`${r.s.gov!.year}${r.turn!.by}`);
+            r.turn!.lines.forEach((l) => kinds.add(l.split(' ')[0]!));
+            continue;
+          }
           const h = hint(r.s);
           expect([h.title, ...h.body].join()).not.toMatch(/undefined|NaN/);
-          const rival = easyMove(r.s);
-          const a = rival ? null : mine.act(r.s, ME);
-          if (!rival && !a) expect(waitsForClock(r.s)).toBe(true);
-          r = move(r, rival ?? (a ? { by: ME, action: a } : { clock: true }));
+          const a = mine.act(r.s, ME);
+          if (!a) expect(waitsForClock(r.s)).toBe(true);
+          r = openTurn(move(r, a ? { by: ME, action: a } : { clock: true }));
         }
+        expect([...seen].sort()).toEqual(['3b', '3c', '3d', '4b', '4c', '4d']);
         const src = pointSources(r.s);
         expect(src.seats + src.own + src.votes + src.opposition).toBe(me(r).points);
       }
+    expect([...kinds]).toEqual(expect.arrayContaining(['Pridáva', 'Prijíma', 'Odmieta', 'Kladie', 'Určuje', 'Tento']));
   });
 
   it('can be finished at once, walked back and entered at any chapter', () => {

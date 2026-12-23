@@ -11,7 +11,7 @@ Online verzia spoločenskej hry Democratix (3–5 hráčov, real-time, lobby s k
   - `bot.ts` – náhodný bot (testy).
   - `strategy.ts` – heuristický bot so štýlmi hry (Budovateľ, Expert, Ľahký…), kandidáti ťahov pre AI hráčov.
   - `describe.ts` – slovenský popis stavu a ťahov z pohľadu hráča (pre LLM).
-- `src/tutorial/scenario.ts` – tutoriál (`/tutorial`): modelová hra proti 3 ľahkým botom iba v prehliadači, bez servera. Kroky, texty a povolené ťahy sú v jednom zozname `STEPS`; do volieb sa vysvetľuje iba kampaň, vláda a jej bodovanie až po nich; obrazovka so sprievodcom je `src/client/Tutorial.tsx`.
+- `src/tutorial/scenario.ts` – tutoriál (`/tutorial`): modelová hra proti 3 ľahkým botom iba v prehliadači, bez servera. Kroky, texty a povolené ťahy sú v jednom zozname `STEPS`; do volieb sa vysvetľuje iba kampaň, vláda a jej bodovanie až po nich; každý ťah súpera má vlastný krok s vysvetlením (`explain`), v posledných dvoch rokoch aj ťahy botov (`openTurn`, `watchTurn`, `passTurn`); obrazovka so sprievodcom je `src/client/Tutorial.tsx`.
 - `src/server/bots.ts` – AI hráči: heuristika + voliteľne OpenAI (výber z kandidátov, chat, zápisník).
 - `sim/` – simulátor turnajov botov (`npx esbuild sim/run.ts --bundle --platform=node --format=esm --outfile=/tmp/sim.mjs && node /tmp/sim.mjs mixed 500`).
 - Plán: Next.js na Verceli + Supabase (Postgres + Realtime).

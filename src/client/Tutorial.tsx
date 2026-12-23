@@ -10,7 +10,7 @@ import {
   STEPS,
   act as actInStep,
   back,
-  easyMove,
+  choose,
   finishStep,
   flush,
   hint,
@@ -18,12 +18,13 @@ import {
   jump,
   move,
   next,
-  playToEnd,
-  setRoles,
+  openTurn,
+  passTurn,
   startRun,
   stepOf,
+  textOf,
   waitsForClock,
-  type Choice,
+  watchTurn,
   type Figure as StepFigure,
   type Run,
 } from '@/tutorial/scenario';
@@ -34,8 +35,9 @@ import { CardView, goalImage } from './ui';
 
 /** Any fixed moment: the model game has no clock, and the server renders the same first screen. */
 const START = 1_000_000;
-const RIVAL_MS = 1300;
-const EASY_MS = 550;
+/** Rivals: a moment to see whose turn it is, then time to read what each move means. */
+const LEAD_MS = 1500;
+const MOVE_MS = 2200;
 const BOTS: Record<string, BotLevel> = { b: 'easy', c: 'easy', d: 'easy' };
 const NO_CHAT: [] = [];
 
@@ -46,7 +48,7 @@ interface State {
   error: string | null;
 }
 
-/** Goes on; moves of rivals are shown one by one only where the step is about them. */
+/** Goes on; what the rivals do stays on the table until the player goes on. */
 const advance = (r: Run): Run => {
   const n = next(r);
   const st = stepOf(n);
@@ -60,28 +62,24 @@ export function Tutorial() {
   const [folded, setFolded] = useState<{ at: string; yes: boolean } | null>(null);
   const { s } = run;
   const step = stepOf(run);
-  const running = run.queue.length > 0;
+  /** A rival is on turn: the scripted moves of the step, or the easy bots in the free years. */
+  const turn = free ? run.turn : null;
+  const running = turn ? !turn.over : run.queue.length > 0;
   const ended = s.phase === 'ended';
-  const acting = free ? !ended : !!step.allow && !running;
+  const acting = free ? !ended && !turn : !!step.allow && !running;
 
-  // Rivals: the scripted moves of the step, or the easy bots in the free years.
   useEffect(() => {
-    if (running) {
-      const t = setTimeout(() => set((x) => ({ ...x, run: flush(x.run) })), run.s === run.start ? 350 : RIVAL_MS);
-      return () => clearTimeout(t);
-    }
-    if (!free || ended) return;
-    const m = easyMove(s);
-    if (!m) return;
-    const t = setTimeout(() => set((x) => ({ ...x, run: move(x.run, m) })), EASY_MS);
+    if (!running) return;
+    const fresh = turn ? !turn.lines.length : run.s === run.start;
+    const t = setTimeout(() => set((x) => ({ ...x, run: x.run.turn ? watchTurn(x.run) : flush(x.run) })), fresh ? LEAD_MS : MOVE_MS);
     return () => clearTimeout(t);
-  }, [run, running, free, ended, s]);
+  }, [run, running, turn]);
 
   const go = (r: Run, isFree = false) => set({ run: r, free: isFree, error: null });
   const act = useCallback(async (a: Action) => {
     set((x) => {
       try {
-        const r = x.free ? move(x.run, { by: ME, action: a }) : actInStep(x.run, a);
+        const r = x.free ? openTurn(move(x.run, { by: ME, action: a })) : actInStep(x.run, a);
         if (typeof r === 'string') return { ...x, error: r };
         return { ...x, error: null, run: !x.free && isDone(r) ? advance(r) : r };
       } catch (e) {
@@ -89,26 +87,26 @@ export function Tutorial() {
       }
     });
   }, []);
-  const choose = (pick: Choice) => {
-    const r = move(run, { set: (x) => setRoles(x, pick === 'opposition' ? 'opposition' : 'coalition') });
-    const kept = { ...r, past: [...run.past, { s: run.start, i: run.i }] };
-    go(pick === 'end' ? { ...kept, s: playToEnd(r.s, r.t) } : kept, true);
-  };
 
   const g = useMemo(() => viewFor(s, ME), [s]);
-  const probe = useProbe(ended ? undefined : free ? undefined : step.target, run);
+  const probe = useProbe(ended ? undefined : free ? turn?.target : step.target, run);
   const coach = useRef<HTMLElement>(null);
   const overlay = phone && !free && !step.phone && (s.phase === 'campaign' || s.gov?.step === 'committees');
   const side = overlay && probe.rect && probe.middle > 0.5 ? 'top' : 'bottom';
   const room = useCoachRoom(coach, phone, side);
   const place = free ? 'free' : step.id;
-  const fold = phone && (folded?.at === place ? folded.yes : free && !ended);
+  const fold = phone && !turn && (folded?.at === place ? folded.yes : free && !ended && s.gov?.step !== 'result');
 
-  const last = !free && step.spot ? s.campaign?.plays?.at(-1) : null;
-  const spot = last && last.player !== ME ? last : null;
-  const text = free ? hint(s) : { title: step.title(s), body: step.body(s) };
+  const spot = !free && step.spot && !running ? (s.campaign?.plays?.at(-1) ?? null) : null;
+  const text = turn ? { title: turn.title, lines: turn.lines, body: turn.lines.length ? [] : ['Sleduj zvýraznený riadok.'] } : free ? { ...hint(s), lines: [] } : textOf(run);
   const task = free ? undefined : step.task?.(s);
   const inChapter = STEPS.filter((x) => x.chapter === step.chapter);
+
+  // A long turn of a rival on a small screen: the newest line stays in view.
+  const words = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (text.lines.length) words.current?.scrollTo({ top: words.current.scrollHeight });
+  }, [text.lines.length]);
 
   const buttons = ended ? (
     <>
@@ -120,8 +118,8 @@ export function Tutorial() {
   ) : free ? (
     <>
       <button onClick={() => go(back(run))}>Zmeniť rolu</button>
-      {waitsForClock(s) && (
-        <button className="primary" onClick={() => go(move(run, { clock: true }), true)}>
+      {(turn || waitsForClock(s)) && (
+        <button className="primary" onClick={() => go(turn ? passTurn(run) : openTurn(move(run, { clock: true })), true)}>
           Ďalej
         </button>
       )}
@@ -158,16 +156,21 @@ export function Tutorial() {
     </select>
   );
   const body = (
-    <div className="coach-body" key={free ? text.title : step.id} aria-live="polite">
+    <div ref={words} className="coach-body" key={free ? text.title : step.id} aria-live="polite">
       {phone && spot && <CardView id={spot.cardId} width={64} />}
       {!phone && <h3>{tie(text.title)}</h3>}
+      {text.lines.map((t, i) => (
+        <p key={`m${i}`} className="coach-move">
+          {tie(t)}
+        </p>
+      ))}
       {text.body.map((t, i) => (
         <p key={i}>{tie(t)}</p>
       ))}
       {step.choices && !free && (
         <div className="col">
           {step.choices.map((c) => (
-            <button key={c.pick} onClick={() => choose(c.pick)}>
+            <button key={c.pick} onClick={() => go(choose(run, c.pick), true)}>
               {c.label}
             </button>
           ))}
@@ -197,9 +200,11 @@ export function Tutorial() {
       <div className="coach-head">
         <h3>{tie(text.title)}</h3>
         {fold && free && waitsForClock(s) && buttons}
-        <button className="small" aria-expanded={!fold} onClick={() => setFolded({ at: place, yes: !fold })}>
-          {fold ? 'Rada' : 'Skryť'}
-        </button>
+        {!turn && (
+          <button className="small" aria-expanded={!fold} onClick={() => setFolded({ at: place, yes: !fold })}>
+            {fold ? 'Rada' : 'Skryť'}
+          </button>
+        )}
         <Link href="/" className="button small" aria-label="Ukončiť tutoriál">
           ✕
         </Link>
@@ -233,7 +238,7 @@ export function Tutorial() {
     panel,
     reveal: (!free && step.reveal) || 0,
     acting,
-    dialogs: free || (!running && !!step.dialogs),
+    dialogs: free ? !turn : !running && !!step.dialogs,
     card: free ? undefined : step.card,
     cells: free ? undefined : step.cells?.(s),
     spot: phone ? null : spot,
