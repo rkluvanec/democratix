@@ -14,6 +14,8 @@ Online verzia spoločenskej hry Democratix (3–5 hráčov, real-time, lobby s k
 - `src/tutorial/scenario.ts` – tutoriál (`/tutorial`): modelová hra proti 3 ľahkým botom iba v prehliadači, bez servera. Kroky, texty a povolené ťahy sú v jednom zozname `STEPS`; do volieb sa vysvetľuje iba kampaň, vláda a jej bodovanie až po nich; každý ťah súpera má vlastný krok s vysvetlením (`explain`), v posledných dvoch rokoch aj ťahy botov (`openTurn`, `watchTurn`, `passTurn`); obrazovka so sprievodcom je `src/client/Tutorial.tsx`.
 - `src/server/bots.ts` – AI hráči: heuristika + voliteľne OpenAI (výber z kandidátov, chat, zápisník).
 - `sim/` – simulátor turnajov botov (`npx esbuild sim/run.ts --bundle --platform=node --format=esm --outfile=/tmp/sim.mjs && node /tmp/sim.mjs mixed 500`).
+- `src/i18n/` – jazyky (slovenčina, angličtina). Kľúčom prekladu je slovenský text v kóde: `t('Si na ťahu')`, s hodnotami `t('{who} získava {n} {n|voliča|voličov}', { who, n })`; engine a server posielajú texty ako dáta (`msg(...)`) a prekladá ich až prehliadač. Anglické texty sú v `en/`, texty na kartách vo `faces.en.ts`. Jazyk hráča je v cookie `dx_lang`; jazyk botov určuje zakladateľ miestnosti (`lobby.lang`), na cudzí jazyk v chate však odpovedia v ňom. `i18n.test.ts` stráži, že nechýba žiadny preklad.
+- `src/client/Face.tsx` – texty na kartách: slovenčina ukazuje pôvodné obrázky, iný jazyk obrázok z `public/blank/` a na ňom text v štýle originálu (`Pic`). Nový jazyk = `LANGS` v `text.ts`, slovník a `faces.<jazyk>.ts`.
 - Plán: Next.js na Verceli + Supabase (Postgres + Realtime).
 
 - `graphics/` – zdrojová grafika (PNG s orezovými značkami): `cards/<orientácia>/0-8.png` (0 = karta orientácie), `goals/<ekon>-<spol>.png`, `board/`, `ui/`.

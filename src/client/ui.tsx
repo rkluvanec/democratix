@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { CARD_BY_ID } from '@/engine/cards';
 import { comboKey, comboName, ORIENTATIONS, type Combo, type Dir } from '@/engine/orientations';
 import type { PublicPlayer } from '@/engine/view';
+import { Pic } from './Face';
+import { useT } from './lang';
 
 export const DIR_COLOR: Record<Dir, string> = {
   L: 'var(--red)',
@@ -38,8 +40,9 @@ export const ZoomContext = createContext<(src: string | null) => void>(() => {})
 export const useZoom = () => useContext(ZoomContext);
 
 export function ComboBadge({ combo, p }: { combo: Combo; p?: PublicPlayer }) {
+  const t = useT();
   const title = p
-    ? [ORIENTATIONS[p.econ].name, ORIENTATIONS[p.social].name, p.extra && ORIENTATIONS[p.extra].name].filter(Boolean).join(' · ')
+    ? [p.econ, p.social, p.extra].flatMap((o) => (o ? [t(ORIENTATIONS[o].name)] : [])).join(' · ')
     : undefined;
   return (
     <span
@@ -49,7 +52,7 @@ export function ComboBadge({ combo, p }: { combo: Combo; p?: PublicPlayer }) {
     >
       <span style={{ width: 10, height: 10, borderRadius: 2, flex: '0 0 auto', background: DIR_COLOR[combo.social] }} />
       <span style={{ width: 10, height: 10, borderRadius: 2, flex: '0 0 auto', background: DIR_COLOR[combo.econ] }} />
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{comboName(combo)}</span>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(comboName(combo))}</span>
     </span>
   );
 }
@@ -107,6 +110,7 @@ export function CardView({
   children?: React.ReactNode;
 }) {
   const setZoom = useZoom();
+  const t = useT();
   const c = id ? CARD_BY_ID[id] : undefined;
   const img = src ?? cardImage(id);
   const click = onClick ?? (zoom && (c || src) ? () => setZoom(img) : undefined);
@@ -117,27 +121,22 @@ export function CardView({
       className={['card', fill ? 'card-fill' : '', onClick ? 'selectable' : click ? 'zoomable' : '', selected ? 'selected' : '', className ?? '']
         .filter(Boolean)
         .join(' ')}
-      title={c ? `${c.name} – ${c.text}` : undefined}
+      title={c ? `${t(c.name)} – ${t(c.text)}` : undefined}
       style={{ width: fill ? undefined : width, opacity: dim ? 0.45 : 1 }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="card-img" src={img} alt={c?.name ?? 'karta'} draggable={false} />
+      <Pic className="card-img" src={img} alt={t(c?.name ?? 'karta')} />
       {children && <div className="card-overlay">{children}</div>}
     </div>
   );
 }
 
-export function Img({ src, width, alt, style }: { src: string; width: number; alt: string; style?: React.CSSProperties }) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} width={width} alt={alt} draggable={false} style={{ display: 'block', borderRadius: 10, ...style }} />;
-}
-
 export function PlayerChip({ p, players, me }: { p: PublicPlayer; players: PublicPlayer[]; me: string | null }) {
+  const t = useT();
   return (
     <span className="row" style={{ gap: 4, fontWeight: p.id === me ? 900 : 700, opacity: p.eliminated ? 0.5 : 1, display: 'inline-flex', flexWrap: 'nowrap' }}>
       <Figure color={playerColor(players, p.id)} />
       {p.name}
-      {p.id === me && <span className="muted" style={{ fontWeight: 400 }}>(ty)</span>}
+      {p.id === me && <span className="muted" style={{ fontWeight: 400 }}>{t('(ty)')}</span>}
     </span>
   );
 }
@@ -164,6 +163,7 @@ export function Modal({
   aside?: React.ReactNode;
   wide?: boolean;
 }) {
+  const t = useT();
   const [min, setMin] = useState(false);
   useEffect(() => {
     if (!onClose) return;
@@ -185,12 +185,12 @@ export function Modal({
           <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
             {aside}
             {minimizable && (
-              <button className="small" onClick={() => setMin(true)} title="Skryť okno a pozrieť sa na stôl">
-                Skryť
+              <button className="small" onClick={() => setMin(true)} title={t('Skryť okno a pozrieť sa na stôl')}>
+                {t('Skryť')}
               </button>
             )}
             {onClose && (
-              <button className="small" onClick={onClose} aria-label="Zavrieť">
+              <button className="small" onClick={onClose} aria-label={t('Zavrieť')}>
                 ✕
               </button>
             )}

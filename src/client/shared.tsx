@@ -56,7 +56,7 @@ export function tie(text: string): string {
   return text
     .replace(/(^|[\s(])([aikosuvzAIKOSUVZ])\s+/g, `$1$2${NB}`)
     .replace(/(\d)\s+(?=\S)/g, `$1${NB}`)
-    .replace(/(\S)\s+(?=\d+[.,:;!?)…]*(\s|$))/g, `$1${NB}`);
+    .replace(/([^\s.!?])\s+(?=\d+[.,:;!?)…]*(\s|$))/g, `$1${NB}`);
 }
 
 /** Phones and narrow windows held upright get their own layout: board, hand and players on one screen, the rest in drawers. */

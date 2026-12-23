@@ -8,6 +8,8 @@ import { ORIENTATIONS, comboName, isCenter, spectrum, type Combo, type Dir, type
 import type { PlayerView, PublicPlayer } from '@/engine/view';
 import { BOT_LEVEL_NAME, type BotLevel } from './api';
 import { BotBadge } from './Chat';
+import { Pic } from './Face';
+import { useT } from './lang';
 import { PhoneContext, Timer, tie, type Act } from './shared';
 import { CardView, DIR_COLOR, Figure, Modal, comboEdge, goalImage, playerColor } from './ui';
 
@@ -71,6 +73,7 @@ export function DrawScreen({
   reveal?: Reveal;
   controls?: boolean;
 }) {
+  const t = useT();
   const phone = useContext(PhoneContext);
   const [reveal, skip] = useReveal(g.players.length, g.setup?.at, clockOffset, forced);
   const [open, setOpen] = useState<string | null>(null);
@@ -81,16 +84,16 @@ export function DrawScreen({
   const bar = controls && (
     <div className="row draw-ready">
       <span className="muted nowrap">
-        Pripravení {ready.length}/{g.players.length}
+        {t('Pripravení: {ready}/{n}', { ready: ready.length, n: g.players.length })}
       </span>
       {me &&
         (reveal < 3 ? (
-          <button onClick={skip}>Preskočiť</button>
+          <button onClick={skip}>{t('Preskočiť')}</button>
         ) : ready.includes(me.id) ? (
-          <button disabled>Čaká sa na ostatných…</button>
+          <button disabled>{t('Čaká sa na ostatných…')}</button>
         ) : (
           <button className="primary" disabled={choosing} onClick={() => act({ type: 'ready', ready: true })}>
-            Začať kampaň
+            {t('Začať kampaň')}
           </button>
         ))}
     </div>
@@ -100,8 +103,8 @@ export function DrawScreen({
     <div className={`gx draw${phone ? ' phone' : ''}`}>
       <header className="panel gx-top">
         <div className="col" style={{ gap: 0, minWidth: 0 }}>
-          <h2>Žrebovanie strán</h2>
-          <span className="muted gx-status">{tie(statusLine(reveal, choosing, phone))}</span>
+          <h2>{t('Žrebovanie strán')}</h2>
+          <span className="muted gx-status">{tie(t(statusLine(reveal, choosing, phone)))}</span>
         </div>
         <div className="row" style={{ flexWrap: 'nowrap', gap: 12 }}>
           {!phone && bar}
@@ -116,13 +119,13 @@ export function DrawScreen({
       {phone ? bar : <aside className="gx-side">{side}</aside>}
 
       {choosing && reveal === 3 && (
-        <Modal title="Vyber si tretiu orientáciu" minimizable aside={<Timer small />}>
-          <span className="muted">Hráte v troch, preto si každý pridá ešte jeden balíček kariet vo svojom smere.</span>
+        <Modal title={t('Vyber si tretiu orientáciu')} minimizable aside={<Timer small />}>
+          <span className="muted">{t('Hráte v troch, preto si každý pridá ešte jeden balíček kariet vo svojom smere.')}</span>
           <div className="row" style={{ justifyContent: 'center', alignItems: 'flex-start', gap: 16 }}>
             {me.extraOptions.map((o) => (
               <div key={o} className="col" style={{ alignItems: 'center' }}>
                 <CardView src={`/cards/${o}/0.webp`} width={phone ? 130 : 180} onClick={() => act({ type: 'chooseExtra', orientation: o })} />
-                <button onClick={() => act({ type: 'chooseExtra', orientation: o })}>{ORIENTATIONS[o].name}</button>
+                <button onClick={() => act({ type: 'chooseExtra', orientation: o })}>{t(ORIENTATIONS[o].name)}</button>
               </div>
             ))}
           </div>
@@ -135,13 +138,13 @@ export function DrawScreen({
 
 /** One orientation card: face down until its turn, then it flips. */
 function Flip({ id, up, delay }: { id: OrientationId | null; up: boolean; delay: number }) {
+  const t = useT();
   return (
     <span className={`flip${up && id ? ' up' : ''}`} style={{ '--d': `${delay}ms` } as React.CSSProperties}>
       <span className="flip-in">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/ui/back.webp" alt={up ? '' : 'Karta lícom dolu'} draggable={false} />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {id && <img className="face" src={`/cards/${id}/0.webp`} alt={up ? ORIENTATIONS[id].name : ''} draggable={false} />}
+        <img src="/ui/back.webp" alt={up ? '' : t('Karta lícom dolu')} draggable={false} />
+        {id && <Pic className="face" src={`/cards/${id}/0.webp`} alt={up ? t(ORIENTATIONS[id].name) : ''} />}
       </span>
     </span>
   );
@@ -164,6 +167,7 @@ function Party({
   level?: BotLevel;
   onOpen: () => void;
 }) {
+  const t = useT();
   const delay = index * FLIP_GAP_MS;
   const mine = p.id === me?.id;
   const third = g.players.length === 3;
@@ -180,7 +184,7 @@ function Party({
         <Figure color={playerColor(g.players, p.id)} size={20} />
         <strong>{p.name}</strong>
         <span className="party-tag">
-          {mine ? <span className="badge">TVOJA STRANA</span> : level ? <BotBadge level={BOT_LEVEL_NAME[level]} /> : <span className="muted">súper</span>}
+          {mine ? <span className="badge">{t('TVOJA STRANA')}</span> : level ? <BotBadge level={BOT_LEVEL_NAME[level]} /> : <span className="muted">{t('súper')}</span>}
         </span>
       </span>
       <span className="party-cards">
@@ -189,14 +193,13 @@ function Party({
         {third && <Flip id={p.extra} up={known} delay={0} />}
       </span>
       <span className="party-info" aria-hidden={!known}>
-        <strong className="party-name">{comboName(p.combo)}</strong>
+        <strong className="party-name">{t(comboName(p.combo))}</strong>
         <Traits p={p} />
         {me && !mine && <Relation mine={me} other={p} />}
       </span>
       <span className="party-maps">
         <MiniSpectrum combo={p.combo} />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="party-goal-mini" src={goalImage(p.combo)} alt="Cieľová karta" draggable={false} />
+        <Pic className="party-goal-mini" src={goalImage(p.combo)} alt={t('Cieľová karta')} />
       </span>
     </button>
   );
@@ -206,6 +209,7 @@ const Swatch = ({ dir }: { dir: Dir }) => <span className="swatch" style={{ back
 
 /** Which promises of others bring points for a yes vote, and which cost them. */
 function Traits({ p }: { p: PublicPlayer }) {
+  const t = useT();
   const line = (cls: string, sign: string, label: string, dirs: Dir[]) => (
     <span className="trait">
       <span className="muted trait-label">{label}</span>
@@ -214,7 +218,7 @@ function Traits({ p }: { p: PublicPlayer }) {
         <span>
           {dirs.map((d) => (
             <span key={d} className="nowrap">
-              <Swatch dir={d} /> {PROMISES[d]}
+              <Swatch dir={d} /> {t(PROMISES[d])}
             </span>
           ))}
         </span>
@@ -223,30 +227,43 @@ function Traits({ p }: { p: PublicPlayer }) {
   );
   return (
     <span className="traits">
-      {line('pts-up', '+', 'Získava body za sľuby', p.goal.gain)}
-      {line('pts-down', '−', 'Stráca body za sľuby', p.goal.lose)}
+      {line('pts-up', '+', t('Získava body za sľuby'), p.goal.gain)}
+      {line('pts-down', '−', t('Stráca body za sľuby'), p.goal.lose)}
     </span>
   );
 }
 
 /** What a rival has in common with me: a hint for the coalition. */
 function Relation({ mine, other }: { mine: PublicPlayer; other: PublicPlayer }) {
+  const t = useT();
   const same = other.goal.gain.filter((d) => mine.goal.gain.includes(d));
   const against = other.goal.gain.filter((d) => mine.goal.lose.includes(d));
+  /** In words, or on a phone just the colours, which the lines above explain. */
+  const names = (dirs: Dir[]) => (
+    <>
+      <span className="rel-words">{dirs.map((d) => t(DIRECTION[d])).join(t(' a '))}</span>
+      <span className="rel-colors">
+        {dirs.map((d) => (
+          <Swatch key={d} dir={d} />
+        ))}
+      </span>
+    </>
+  );
   return (
     <span className="relation">
-      {same.length > 0 && <span className="pts-up">Zhoda s tebou: {same.map((d) => DIRECTION[d]).join(' a ')}</span>}
-      {against.length > 0 && <span className="pts-down">Proti tebe: {against.map((d) => DIRECTION[d]).join(' a ')}</span>}
-      {!same.length && !against.length && <span className="muted">S tebou bez zhody aj bez rozporu</span>}
+      {same.length > 0 && <span className="pts-up">{t.rich('Zhoda s tebou: {dirs}', { dirs: names(same) })}</span>}
+      {against.length > 0 && <span className="pts-down">{t.rich('Proti tebe: {dirs}', { dirs: names(against) })}</span>}
+      {!same.length && !against.length && <span className="muted">{t('S tebou bez zhody aj bez rozporu')}</span>}
     </span>
   );
 }
 
 /** The board in small, as in the campaign: cells outside the party's spectrum are dimmed. */
 export function MiniSpectrum({ combo }: { combo: Combo }) {
+  const t = useT();
   const cells = new Set(spectrum(combo));
   return (
-    <span className="mini-spec" title="Políčka, na ktorých strana získava voličov">
+    <span className="mini-spec" title={t('Políčka, na ktorých strana získava voličov')}>
       {Array.from({ length: 25 }, (_, i) => (
         <span key={i} className={cells.has(i) ? '' : 'out'} />
       ))}
@@ -256,18 +273,18 @@ export function MiniSpectrum({ combo }: { combo: Combo }) {
 
 /** Goal card and decks of one party. */
 function PartyDialog({ p, mine, onClose }: { p: PublicPlayer; mine: boolean; onClose: () => void }) {
+  const t = useT();
   const decks = [p.econ, p.social, p.extra].filter((o) => o !== null);
   return (
-    <Modal title={`${comboName(p.combo)} · ${mine ? 'tvoja strana' : p.name}`} onClose={onClose} wide>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="party-goal" src={goalImage(p.combo)} alt="Cieľová karta" />
+    <Modal title={`${t(comboName(p.combo))} · ${mine ? t('tvoja strana') : p.name}`} onClose={onClose} wide>
+      <Pic className="party-goal" src={goalImage(p.combo)} alt={t('Cieľová karta')} />
       {decks.some((o) => isCenter(ORIENTATIONS[o].dir)) && (
-        <span className="muted">Sivé sľuby (stred, umiernení) prinášajú body iba majiteľovi.</span>
+        <span className="muted">{t('Sivé sľuby (stred, umiernení) prinášajú body iba majiteľovi.')}</span>
       )}
       {decks.map((o) => (
         <div key={o} className="col" style={{ gap: 6 }}>
           <span>
-            <Swatch dir={ORIENTATIONS[o].dir} /> <strong>{ORIENTATIONS[o].name}</strong> <span className="muted">· {tie(ORIENTATIONS[o].motto)}</span>
+            <Swatch dir={ORIENTATIONS[o].dir} /> <strong>{t(ORIENTATIONS[o].name)}</strong> <span className="muted">· {tie(t(ORIENTATIONS[o].motto))}</span>
           </span>
           <div className="party-deck">
             {deckCards(o).map((id) => (

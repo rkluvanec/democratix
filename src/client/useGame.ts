@@ -2,7 +2,8 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, loadSession, type ClientView, type Session } from './api';
+import type { Text } from '@/i18n/text';
+import { api, errorText, loadSession, type ClientView, type Session } from './api';
 import type { Action } from '@/engine/engine';
 
 const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -12,7 +13,7 @@ const supabase = SUPA_URL && SUPA_ANON ? createClient(SUPA_URL, SUPA_ANON) : nul
 export function useGame(code: string) {
   const [session, setSession] = useState<Session | null>(null);
   const [view, setView] = useState<ClientView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Text | null>(null);
   const [clockOffset, setClockOffset] = useState(0);
   const sessionRef = useRef<Session | null>(null);
   const inflight = useRef(false);
@@ -25,7 +26,7 @@ export function useGame(code: string) {
       setView((old) => (old && old.version > v.version ? old : v));
       setClockOffset(v.serverTime - Date.now());
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       inflight.current = false;
     }
@@ -73,7 +74,7 @@ export function useGame(code: string) {
       try {
         await api.act(sessionRef.current, a);
       } catch (e) {
-        setError((e as Error).message);
+        setError(errorText(e));
       }
       await refresh();
     },
@@ -86,7 +87,7 @@ export function useGame(code: string) {
     try {
       await api.backToLobby(sessionRef.current);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     }
     await refresh();
   }, [refresh]);
@@ -100,7 +101,7 @@ export function useGame(code: string) {
         await refresh();
         return true;
       } catch (e) {
-        setError((e as Error).message);
+        setError(errorText(e));
         return false;
       }
     },

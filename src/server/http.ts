@@ -9,7 +9,7 @@ export async function handle<T>(fn: () => Promise<T>) {
   try {
     return NextResponse.json(await fn(), { headers: NO_STORE });
   } catch (e) {
-    if (e instanceof ApiError) return NextResponse.json({ error: e.message }, { status: e.status, headers: NO_STORE });
+    if (e instanceof ApiError) return NextResponse.json({ error: e.message, text: e.text }, { status: e.status, headers: NO_STORE });
     console.error(e);
     return NextResponse.json({ error: 'Chyba servera' }, { status: 500, headers: NO_STORE });
   }

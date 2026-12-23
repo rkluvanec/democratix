@@ -3,13 +3,18 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { api, loadSession, saveSession } from '@/client/api';
+import { api, errorText, loadSession, saveSession } from '@/client/api';
+import { LangSwitch, useLang, useT } from '@/client/lang';
+import { tie } from '@/client/shared';
+import type { Text } from '@/i18n/text';
 
 export default function Home() {
   const router = useRouter();
+  const t = useT();
+  const { lang } = useLang();
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Text | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function run(fn: () => Promise<{ code: string; playerId: string; token: string }>) {
@@ -20,7 +25,7 @@ export default function Home() {
       saveSession(s);
       router.push(`/g/${s.code}`);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
       setBusy(false);
     }
   }
@@ -41,38 +46,39 @@ export default function Home() {
       </div>
       <div className="home-form col">
         <h1 className="sr-only">Democratix</h1>
+        <LangSwitch />
         <p className="muted" style={{ margin: 0 }}>
-          Vyskúšaj viesť kampaň, vyhrať voľby, zostaviť koalíciu a 4 roky vládnuť. 3 až 5 hráčov.
+          {tie(t('Vyskúšaj viesť kampaň, vyhrať voľby, zostaviť koalíciu a 4 roky vládnuť. 3 až 5 hráčov.'))}
         </p>
         {error && (
           <div className="error" onClick={() => setError(null)}>
-            {error}
+            {t(error)}
           </div>
         )}
         <label className="col" style={{ gap: 4 }}>
-          <span>Tvoje meno</span>
+          <span>{t('Tvoje meno')}</span>
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} />
         </label>
-        <button className="primary" disabled={busy || !name.trim()} onClick={() => run(() => api.create(name))}>
-          Založiť novú hru
+        <button className="primary" disabled={busy || !name.trim()} onClick={() => run(() => api.create(name, lang))}>
+          {t('Založiť novú hru')}
         </button>
-        <div className="home-or muted">alebo sa pripoj k hre</div>
+        <div className="home-or muted">{t('alebo sa pripoj k hre')}</div>
         <div className="row" style={{ flexWrap: 'nowrap' }}>
           <input
-            placeholder="Kód hry"
-            aria-label="Kód hry"
+            placeholder={t('Kód hry')}
+            aria-label={t('Kód hry')}
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
             maxLength={5}
             style={{ flex: 1, minWidth: 0, textTransform: 'uppercase', letterSpacing: 3 }}
           />
           <button disabled={busy || !name.trim() || code.length !== 5} onClick={join}>
-            Pripojiť sa
+            {t('Pripojiť sa')}
           </button>
         </div>
-        <div className="home-or muted">hráš prvýkrát?</div>
+        <div className="home-or muted">{t('hráš prvýkrát?')}</div>
         <Link className="button" href="/tutorial" style={{ textAlign: 'center' }}>
-          Spustiť tutoriál
+          {t('Spustiť tutoriál')}
         </Link>
       </div>
     </main>

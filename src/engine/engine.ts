@@ -32,11 +32,16 @@ import {
   type PromiseState,
   type Timers,
 } from './state';
-import { plural, poslanci, volicov } from './text';
+import { list, msg, sk, type Msg, type Text } from '@/i18n/text';
 
-export class GameError extends Error {}
-const fail = (msg: string): never => {
-  throw new GameError(msg);
+/** A move against the rules; `text` is the reason, translated on the player's side. */
+export class GameError extends Error {
+  constructor(public text: Text) {
+    super(sk(text));
+  }
+}
+const fail = (text: Text): never => {
+  throw new GameError(text);
 };
 
 export type Action =
@@ -145,10 +150,13 @@ const active = (s: GameState) => s.players.filter((p) => !p.eliminated);
 const totalSeats = (s: GameState) => s.players.reduce((a, p) => a + p.seats, 0);
 const majority = (s: GameState) => Math.floor(totalSeats(s) / 2) + 1;
 const boardCount = (s: GameState) => s.board.filter((c) => c !== null).length;
-const log = (s: GameState, now: number, msg: string) => {
-  s.log.push({ at: now, msg });
+const log = (s: GameState, now: number, text: Text) => {
+  s.log.push(typeof text === 'string' ? { at: now, msg: text } : { at: now, msg: sk(text), text });
   if (s.log.length > 300) s.log.splice(0, s.log.length - 300);
 };
+
+/** A copy to change. The log is long and its entries never change, so the copies share them. */
+const clone = ({ log, ...rest }: GameState): GameState => ({ ...structuredClone(rest), log: [...log] });
 
 function drawCards(s: GameState, p: PlayerState, n: number) {
   for (let i = 0; i < n && p.deck.length > 0; i++) p.hand.push(p.deck.shift()!);
@@ -259,7 +267,7 @@ export function createGame(
       restrict: { noPromise: false, onlyPromise: false, noDraw: false },
       lastActivity: null,
     };
-    log(s, now, `${p.name}: ${ORIENTATIONS[d.econ].name} + ${ORIENTATIONS[d.social].name} (${comboName(combo)})`);
+    log(s, now, msg('{who}: {econ} + {social} ({party})', { who: p.name, econ: msg(ORIENTATIONS[d.econ].name), social: msg(ORIENTATIONS[d.social].name), party: msg(comboName(combo)) }));
     return p;
   });
   for (const p of s.players) {
@@ -284,7 +292,7 @@ function chooseExtra(s: GameState, p: PlayerState, o: OrientationId, now: number
   if (!p.extraOptions.includes(o)) fail('Túto orientáciu si nemôžeš vybrať');
   p.extra = o;
   p.extraOptions = [];
-  log(s, now, `${p.name} si berie tretí balíček: ${ORIENTATIONS[o].name}`);
+  log(s, now, msg('{who} si berie tretí balíček: {deck}', { who: p.name, deck: msg(ORIENTATIONS[o].name) }));
 }
 
 function startCampaign(s: GameState, now: number) {
@@ -292,7 +300,7 @@ function startCampaign(s: GameState, now: number) {
   for (const p of s.players) buildDeck(s, p);
   s.phase = 'campaign';
   s.campaign = { current: randInt(s, s.players.length), dir: 1, pending: null, nextOverride: null, drawn: false };
-  log(s, now, `Predvolebná kampaň začína. Na ťahu: ${s.players[s.campaign.current]!.name}`);
+  log(s, now, msg('Predvolebná kampaň začína. Na ťahu: {who}', { who: s.players[s.campaign.current]!.name }));
   startTurn(s, now);
 }
 
@@ -394,7 +402,7 @@ function pickTarget(s: GameState, p: PlayerState, op: EffectOp, target: string |
 
 function placeCells(s: GameState, p: PlayerState, e: Effect, cells: number[], now: number) {
   const need = effectCount(s, p, e);
-  if (cells.length !== need) fail(need === 1 ? 'Vyber 1 políčko' : `Vyber ${need} políčka`);
+  if (cells.length !== need) fail(msg('Vyber {n} {n|políčko|políčka|políčok}', { n: need }));
   if (new Set(cells).size !== cells.length) fail('Políčka sa opakujú');
   const allowed = new Set(
     e.op === 'gainVoters' ? freeCells(s, p) : e.op === 'convince' ? convinceCells(s, p) : s.board.flatMap((c, i) => (c ? [i] : [])),
@@ -404,11 +412,11 @@ function placeCells(s: GameState, p: PlayerState, e: Effect, cells: number[], no
     const prev = s.board[cell];
     if (e.op === 'removeVoter') {
       removeVoterAt(s, cell);
-      log(s, now, `${p.name} odstraňuje voliča hráča ${player(s, prev!).name}`);
+      log(s, now, msg('{who} odstraňuje voliča hráča {whose}', { who: p.name, whose: player(s, prev!).name }));
       continue;
     }
     placeVoter(s, p, cell);
-    if (prev) log(s, now, `${p.name} presviedča voliča hráča ${player(s, prev).name}`);
+    if (prev) log(s, now, msg('{who} presviedča voliča hráča {whose}', { who: p.name, whose: player(s, prev).name }));
     if (boardCount(s) >= TOTAL_VOTERS) return;
   }
 }
@@ -444,8 +452,12 @@ function applyEffects(s: GameState, p: PlayerState, c: CardDef, prm: PlayParams,
         const t = pickTarget(s, p, e.op, prm.target);
         const key = e.op === 'blockPromise' ? 'noPromise' : e.op;
         t.restrict[key] = true;
-        const what = { blockPromise: 'nemôže zahrať sľub', onlyPromise: 'môže zahrať iba sľub', noDraw: 'nebude ťahať kartu' }[e.op];
-        log(s, now, `${t.name} na svojom ťahu ${what}`);
+        const what = {
+          blockPromise: '{who} na svojom ťahu nemôže zahrať sľub',
+          onlyPromise: '{who} na svojom ťahu môže zahrať iba sľub',
+          noDraw: '{who} na svojom ťahu nebude ťahať kartu',
+        }[e.op];
+        log(s, now, msg(what, { who: t.name }));
         break;
       }
       case 'reverse':
@@ -455,7 +467,7 @@ function applyEffects(s: GameState, p: PlayerState, c: CardDef, prm: PlayParams,
       case 'chooseNext': {
         const t = pickTarget(s, p, e.op, prm.target);
         cs.nextOverride = t.id;
-        log(s, now, `Na ťahu bude ${t.name}`);
+        log(s, now, msg('Na ťahu bude {who}', { who: t.name }));
         break;
       }
       case 'draw':
@@ -471,7 +483,7 @@ function applyEffects(s: GameState, p: PlayerState, c: CardDef, prm: PlayParams,
         if (depth > 0) break;
         const t = repeatTargets(s, p).find((x) => x.id === prm.target) ?? fail('Vyber hráča, ktorého aktivitu zopakuješ');
         const rep = card(t.lastActivity!);
-        log(s, now, `${p.name} opakuje aktivitu ${rep.name}`);
+        log(s, now, msg('{who} opakuje aktivitu {card}', { who: p.name, card: msg(rep.name) }));
         effective = applyEffects(s, p, rep, prm.sub ?? {}, now, depth + 1);
         break;
       }
@@ -479,7 +491,7 @@ function applyEffects(s: GameState, p: PlayerState, c: CardDef, prm: PlayParams,
         const t = pickTarget(s, p, e.op, prm.target);
         const count = Math.min(e.n, voterCount(s, t.id));
         cs.pending = { type: 'removeOwn', player: t.id, count };
-        log(s, now, `${t.name} musí odstrániť ${volicov(count)}`);
+        log(s, now, msg('{who} musí odstrániť {n} {n|voliča|voličov}', { who: t.name, n: count }));
         break;
       }
       case 'discardFromHand': {
@@ -487,7 +499,7 @@ function applyEffects(s: GameState, p: PlayerState, c: CardDef, prm: PlayParams,
         if (t.hand.length) {
           const id = t.hand.splice(randInt(s, t.hand.length), 1)[0]!;
           t.discard.push(id);
-          log(s, now, `${t.name} odhadzuje kartu ${card(id).name}`);
+          log(s, now, msg('{who} odhadzuje kartu {card}', { who: t.name, card: msg(card(id).name) }));
         }
         break;
       }
@@ -512,7 +524,7 @@ function startTurn(s: GameState, now: number) {
       }
       if (p.deck.length > 0 && !p.restrict.noDraw) {
         drawCards(s, p, 1);
-        log(s, now, `${p.name} nemá kartu v ruke, iba si ťahá`);
+        log(s, now, msg('{who} nemá kartu v ruke, iba si ťahá', { who: p.name }));
         progressed = true;
       }
       if (allPromisesPlayed(s) && freeCells(s, p).length > 0 && p.supply > 0) {
@@ -581,7 +593,7 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
         if (a.type !== 'autoVoter') return fail('Polož svojho voliča');
         if (!freeCells(s, p).includes(a.cell)) fail('Na toto políčko nemôžeš položiť voliča');
         placeVoter(s, p, a.cell);
-        log(s, now, `${p.name} získava voliča`);
+        log(s, now, msg('{who} získava voliča', { who: p.name }));
         if (checkCampaignEnd(s, now)) return;
         return advance(s, now);
       }
@@ -605,13 +617,14 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
       case 'removeOwn': {
         if (a.type !== 'removeOwn') return fail('Vyber voličov, ktorých odstrániš');
         const cells = [...new Set(a.cells)];
-        if (cells.length !== pend.count || cells.some((c) => s.board[c] !== p.id)) fail(`Vyber ${pend.count} svojich voličov`);
+        if (cells.length !== pend.count || cells.some((c) => s.board[c] !== p.id)) fail(msg('Vyber {n} {n|svojho voliča|svojich voličov}', { n: pend.count }));
         for (const c of cells) removeVoterAt(s, c);
-        log(s, now, `${p.name} odstraňuje ${volicov(cells.length)}`);
+        const removed = msg('{who} odstraňuje {n} {n|voliča|voličov}', { who: p.name, n: cells.length });
+        log(s, now, removed);
         const lp = cs.plays?.at(-1);
         if (lp) {
           lp.cells.push(...cells);
-          lp.result.push(`${p.name} odstraňuje ${volicov(cells.length)}`);
+          lp.result.push(removed);
         }
         cs.pending = null;
         return finishTurn(s, now);
@@ -625,7 +638,7 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
     if (!canPlay(s, p, a.cardId)) fail('Túto kartu teraz nemôžeš zahrať');
     const c = card(a.cardId);
     p.hand.splice(i, 1);
-    log(s, now, `${p.name} hrá ${c.kind === 'promise' ? 'sľub' : 'aktivitu'} ${c.name}`);
+    log(s, now, msg(c.kind === 'promise' ? '{who} hrá sľub {card}' : '{who} hrá aktivitu {card}', { who: p.name, card: msg(c.name) }));
     const mark = s.log[s.log.length - 1]!;
     const before = s.board.slice();
     const effective = applyEffects(s, p, c, a, now);
@@ -637,8 +650,8 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
     const repeated = effective !== c.id ? effective : undefined;
     const changed = s.board.flatMap((o, k) => (o !== before[k] ? [k] : []));
     const gained = changed.filter((k) => s.board[k] === p.id && before[k] === null).length;
-    const result = s.log.slice(s.log.lastIndexOf(mark) + 1).map((l) => l.msg);
-    if (gained) result.unshift(`${p.name} získava ${volicov(gained)}`);
+    const result: Text[] = s.log.slice(s.log.lastIndexOf(mark) + 1).map((l) => l.text ?? l.msg);
+    if (gained) result.unshift(msg('{who} získava {n} {n|voliča|voličov}', { who: p.name, n: gained }));
     recordPlay(s, {
       id: ++s.seq,
       player: p.id,
@@ -663,7 +676,7 @@ function campaignAction(s: GameState, p: PlayerState, a: Action, now: number) {
     if (p.hand.some((id) => canPlay(s, p, id))) fail('Musíš zahrať kartu, odhodiť môžeš iba ak nemáš čo zahrať');
     p.hand.splice(i, 1);
     p.discard.push(a.cardId);
-    log(s, now, `${p.name} odhadzuje kartu`);
+    log(s, now, msg('{who} odhadzuje kartu', { who: p.name }));
     recordPlay(s, { id: ++s.seq, player: p.id, cardId: null, kind: 'discard', cells: [], result: [], at: now });
     return finishTurn(s, now);
   }
@@ -693,7 +706,7 @@ function campaignTimeout(s: GameState, now: number) {
   const id = pick(s, p.hand);
   p.hand.splice(p.hand.indexOf(id), 1);
   p.discard.push(id);
-  log(s, now, `${p.name}: čas na ťah vypršal, karta odhodená`);
+  log(s, now, msg('{who}: čas na ťah vypršal, karta odhodená', { who: p.name }));
   recordPlay(s, { id: ++s.seq, player: p.id, cardId: null, kind: 'timeout', cells: [], result: [], at: now });
   finishTurn(s, now);
 }
@@ -717,8 +730,8 @@ function startElections(s: GameState, now: number) {
     p.points += p.seats;
     if (p.seats === 0) {
       p.eliminated = true;
-      log(s, now, `${p.name} nezískava žiadneho poslanca a vypadáva z hry`);
-    } else log(s, now, `${p.name}: ${poslanci(p.seats)}`);
+      log(s, now, msg('{who} nezískava žiadneho poslanca a vypadáva z hry', { who: p.name }));
+    } else log(s, now, msg('{who}: {n} {n|poslanec|poslanci|poslancov}', { who: p.name, n: p.seats }));
     p.hand = [];
     p.deck = [];
     p.discard = [];
@@ -758,7 +771,7 @@ function formCoalition(s: GameState, members: string[], premier: string, now: nu
     p.role = members.includes(p.id) ? 'coalition' : 'opposition';
     p.premier = p.id === premier;
   }
-  log(s, now, `Vzniká koalícia: ${members.map((m) => player(s, m).name).join(', ')}. Premiér: ${player(s, premier).name}`);
+  log(s, now, msg('Vzniká koalícia: {parties}. Premiér: {premier}', { parties: list(members.map((m) => player(s, m).name)), premier: player(s, premier).name }));
   s.coalition = null;
   s.phase = 'government';
   const promises: Record<string, PromiseState> = {};
@@ -787,7 +800,7 @@ function coalitionAction(s: GameState, p: PlayerState, a: Action, now: number) {
     if (p.id !== proposer) fail('Teraz nenavrhuješ koalíciu');
     if (cs.proposal) fail('Návrh už bol podaný');
     if (a.type === 'skipProposal') {
-      log(s, now, `${p.name} nenavrhuje koalíciu`);
+      log(s, now, msg('{who} nenavrhuje koalíciu', { who: p.name }));
       nextProposer(s, now);
       return;
     }
@@ -796,9 +809,17 @@ function coalitionAction(s: GameState, p: PlayerState, a: Action, now: number) {
     for (const m of members) if (player(s, m).eliminated) fail('Hráč bez poslancov nemôže byť v koalícii');
     if (!members.includes(a.premier)) fail('Premiér musí byť z koalície');
     const seats = members.reduce((acc, m) => acc + player(s, m).seats, 0);
-    if (seats < majority(s)) fail(`Koalícia potrebuje aspoň ${majority(s)} poslancov`);
+    if (seats < majority(s)) fail(msg('Koalícia potrebuje aspoň {n} {n|poslanca|poslancov}', { n: majority(s) }));
     cs.proposal = { by: p.id, members, premier: a.premier, votes: { [p.id]: true } };
-    log(s, now, `${p.name} navrhuje koalíciu ${members.map((m) => player(s, m).name).join(' + ')}, premiér ${player(s, a.premier).name}`);
+    log(
+      s,
+      now,
+      msg('{who} navrhuje koalíciu {parties}, premiér {premier}', {
+        who: p.name,
+        parties: list(members.map((m) => player(s, m).name), ' + '),
+        premier: player(s, a.premier).name,
+      }),
+    );
     if (members.length === 1) return formCoalition(s, members, a.premier, now);
     s.deadline = now + s.timers.coalitionVote;
     return;
@@ -809,7 +830,7 @@ function coalitionAction(s: GameState, p: PlayerState, a: Action, now: number) {
     if (p.id in pr.votes) fail('Tvoj hlas už je zaznamenaný');
     pr.votes[p.id] = a.accept;
     if (!a.accept) {
-      log(s, now, `${p.name} odmieta návrh`);
+      log(s, now, msg('{who} odmieta návrh', { who: p.name }));
       nextProposer(s, now);
       return;
     }
@@ -861,7 +882,7 @@ function startYear(s: GameState, now: number) {
   g.votes = {};
   for (const pr of Object.values(g.promises)) pr.yearStart = { ...pr.staff };
   s.deadline = now + s.timers.committees;
-  log(s, now, `Rok ${g.year}: parlamentné výbory`);
+  log(s, now, msg('Rok {year}: parlamentné výbory', { year: g.year }));
 }
 
 function canAddStaff(s: GameState, pid: string, pr: PromiseState) {
@@ -902,10 +923,14 @@ function committeesAction(s: GameState, p: PlayerState, a: Action, now: number) 
       if (a.accept) {
         canAddStaff(s, req.from, pr);
         pr.staff[req.from] = (pr.staff[req.from] ?? 0) + 1;
-        log(s, now, `${player(s, req.from).name} pomáha so sľubom ${card(pr.cardId).name}`);
+        log(s, now, msg('{who} pomáha so sľubom {card}', { who: player(s, req.from).name, card: msg(card(pr.cardId).name) }));
       } else {
         (g.rejected ??= []).push({ from: req.from, cardId: req.cardId });
-        log(s, now, `${p.name} odmieta pomoc hráča ${player(s, req.from).name} so sľubom ${card(pr.cardId).name}`);
+        log(
+          s,
+          now,
+          msg('{who} odmieta pomoc hráča {whose} so sľubom {card}', { who: p.name, whose: player(s, req.from).name, card: msg(card(pr.cardId).name) }),
+        );
       }
       break;
     }
@@ -940,16 +965,16 @@ function startBriefing(s: GameState, now: number) {
   const A = Object.entries(revealed).filter(([, o]) => o.card === 'antikampan');
   const sumK = K.reduce((acc, [, o]) => acc + o.count, 0);
   const points: Record<string, number> = {};
-  log(s, now, `Rok ${g.year}: tlačový brífing`);
+  log(s, now, msg('Rok {year}: tlačový brífing', { year: g.year }));
   for (const [pid, o] of K) {
     const pts = A.length === 0 && K.length >= 2 ? o.count : 0;
     points[pid] = pts;
-    award(s, pid, pts, now, 'Konštruktívna kritika');
+    award(s, pid, pts, now, msg('Konštruktívna kritika'));
   }
   for (const [pid, o] of A) {
     const pts = sumK + (A.length === 1 ? o.count : 0);
     points[pid] = pts;
-    award(s, pid, pts, now, 'Antikampaň');
+    award(s, pid, pts, now, msg('Antikampaň'));
   }
   g.briefing = { year: g.year, points, removals: [] };
   g.pendingRemovals = K.map(([pid]) => pid).filter((pid) => removableTargets(s, pid).length > 0);
@@ -968,11 +993,11 @@ function removableTargets(s: GameState, pid: string) {
   return out;
 }
 
-function award(s: GameState, pid: string, pts: number, now: number, why: string) {
+function award(s: GameState, pid: string, pts: number, now: number, why: Msg) {
   if (pts === 0) return;
   const p = player(s, pid);
   p.points += pts;
-  log(s, now, `${p.name} ${pts > 0 ? 'získava' : 'stráca'} ${Math.abs(pts)} b. (${why})`);
+  log(s, now, msg(pts > 0 ? '{who} získava {n} b. ({why})' : '{who} stráca {n} b. ({why})', { who: p.name, n: Math.abs(pts), why }));
 }
 
 function briefingAction(s: GameState, p: PlayerState, a: Action, now: number) {
@@ -989,8 +1014,12 @@ function briefingAction(s: GameState, p: PlayerState, a: Action, now: number) {
     log(
       s,
       now,
-      `${p.name} odstraňuje poslanca hráča ${player(s, a.target).name} zo sľubu ${card(a.cardId).name}` +
-        (blocked ? ' – sľub nepôjde na hlasovanie' : ''),
+      msg(
+        blocked
+          ? '{who} odstraňuje poslanca hráča {whose} zo sľubu {card} – sľub nepôjde na hlasovanie'
+          : '{who} odstraňuje poslanca hráča {whose} zo sľubu {card}',
+        { who: p.name, whose: player(s, a.target).name, card: msg(card(a.cardId).name) },
+      ),
     );
   } else if (a.type !== 'skipCriticize') fail('Neplatná akcia na brífingu');
   g.pendingRemovals = g.pendingRemovals.filter((id) => id !== p.id);
@@ -1004,7 +1033,7 @@ function startCaucus(s: GameState, now: number) {
   g.agenda = Object.values(g.promises)
     .filter((pr) => !pr.done && staffTotal(pr) >= value(pr.cardId))
     .map((pr) => pr.cardId);
-  log(s, now, `Rok ${g.year}: poslanecké grémium (${g.agenda.length} ${plural(g.agenda.length, 'sľub', 'sľuby', 'sľubov')} na hlasovanie)`);
+  log(s, now, msg('Rok {year}: poslanecké grémium ({n} {n|sľub|sľuby|sľubov} na hlasovanie)', { year: g.year, n: g.agenda.length }));
   if (g.agenda.length === 0) return endYear(s, now);
   s.deadline = now + s.timers.caucus;
 }
@@ -1026,7 +1055,7 @@ function startVoting(s: GameState, now: number) {
   g.voteIdx = 0;
   g.votes = {};
   s.deadline = now + s.timers.vote;
-  log(s, now, `Rok ${g.year}: parlament hlasuje`);
+  log(s, now, msg('Rok {year}: parlament hlasuje', { year: g.year }));
 }
 
 function votingAction(s: GameState, p: PlayerState, a: Action, now: number) {
@@ -1046,22 +1075,22 @@ function resolveVote(s: GameState, now: number) {
   const v = value(cardId);
   const yesSeats = active(s).reduce((acc, p) => acc + (g.votes[p.id] ? p.seats : 0), 0);
   const passed = yesSeats >= majority(s);
-  log(s, now, `${c.name}: ${passed ? 'SCHVÁLENÝ' : 'neschválený'} (${yesSeats} za)`);
+  log(s, now, msg(passed ? '{card}: SCHVÁLENÝ ({n} za)' : '{card}: neschválený ({n} za)', { card: msg(c.name), n: yesSeats }));
   const ownStaff = pr.staff[pr.owner] ?? 0;
   const points: Record<string, number> = {};
-  const give = (pid: string, pts: number, why: string) => {
+  const give = (pid: string, pts: number, why: Msg) => {
     if (pts) points[pid] = pts;
     award(s, pid, pts, now, why);
   };
   g.lastVote = { cardId, owner: pr.owner, passed, yesSeats, votes: { ...g.votes }, need: majority(s), points, ownStaff };
   if (passed) {
     pr.done = true;
-    give(pr.owner, v * ownStaff, `splnený sľub ${c.name}`);
+    give(pr.owner, v * ownStaff, msg('splnený sľub {card}', { card: msg(c.name) }));
     const dir = ORIENTATIONS[c.deck].dir;
     for (const p of active(s)) {
       if (p.id === pr.owner || !g.votes[p.id]) continue;
-      if (p.goal.gain.includes(dir)) give(p.id, v, `hlas za ${c.name}`);
-      else if (p.goal.lose.includes(dir)) give(p.id, -v, `hlas za ${c.name}`);
+      if (p.goal.gain.includes(dir)) give(p.id, v, msg('hlas za {card}', { card: msg(c.name) }));
+      else if (p.goal.lose.includes(dir)) give(p.id, -v, msg('hlas za {card}', { card: msg(c.name) }));
     }
   }
   pr.staff = {};
@@ -1088,7 +1117,7 @@ function endYear(s: GameState, now: number) {
     s.deadline = null;
     const best = Math.max(...s.players.map((p) => p.points));
     s.winners = s.players.filter((p) => p.points === best).map((p) => p.id);
-    log(s, now, `Koniec hry. ${s.winners.length > 1 ? 'Vyhrávajú' : 'Vyhráva'}: ${s.winners.map((w) => player(s, w).name).join(', ')}`);
+    log(s, now, msg('Koniec hry. {n|Vyhráva|Vyhrávajú}: {parties}', { n: s.winners.length, parties: list(s.winners.map((w) => player(s, w).name)) }));
     return;
   }
   startYear(s, now);
@@ -1100,7 +1129,7 @@ function endYear(s: GameState, now: number) {
 
 export function apply(state: GameState, playerId: string, action: Action, now: number): GameState {
   const a = checkAction(action);
-  const s: GameState = structuredClone(state);
+  const s = clone(state);
   const p = player(s, playerId);
   if (p.eliminated) fail('Už nehráš');
   switch (s.phase) {
@@ -1130,7 +1159,7 @@ export function apply(state: GameState, playerId: string, action: Action, now: n
 /** Resolve expired deadline (call periodically or before each read). */
 export function tick(state: GameState, now: number): GameState {
   if (state.deadline === null || now < state.deadline) return state;
-  const s: GameState = structuredClone(state);
+  const s = clone(state);
   for (let guard = 0; guard < 50 && s.deadline !== null && now >= s.deadline; guard++) {
     const at = s.deadline;
     switch (s.phase) {

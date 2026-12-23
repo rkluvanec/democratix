@@ -3,6 +3,8 @@ import { CARD_BY_ID } from '@/engine/cards';
 import type { Action } from '@/engine/engine';
 import { nextRandom } from '@/engine/rng';
 import { STYLES, StrategyBot } from '@/engine/strategy';
+import { english } from '@/i18n/testing';
+import { sk, type Text } from '@/i18n/text';
 import {
   CHAPTERS,
   ME,
@@ -34,7 +36,17 @@ const me = (r: Run) => r.s.players.find((p) => p.id === ME)!;
 /** All texts of the current step. */
 const read = (r: Run) => {
   const x = textOf(r);
-  return [x.title, ...x.lines, ...x.body, stepOf(r).task?.(r.s) ?? ''].join('\n');
+  return say(x.title, ...x.lines, ...x.body, ...(stepOf(r).task ? [stepOf(r).task!(r.s)] : []));
+};
+/** Texts in Slovak; fails when one of them has no English version. */
+const say = (...texts: Text[]) => {
+  expect(texts.map(english).join('\n')).not.toMatch(/undefined|NaN|\[object|[{}]/);
+  return texts.map(sk).join('\n');
+};
+/** What the player hears about a move that the step does not allow. */
+const refusal = (r: Run, a: Action) => {
+  const x = act(r, a);
+  return typeof x === 'string' || 'k' in x ? say(x) : 'allowed';
 };
 const at = (id: string) => jump(NOW, (st) => st.id === id);
 
@@ -95,17 +107,17 @@ describe('tutorial script', () => {
       ...[1, 2, 3, 4].flatMap((n) => ['b', 'c', 'd'].map((p) => p + n)),
       ...['b-place', 'c-place', 'd-place', 'c-critic', 'd-critic', 'b-place2', 'c-place2', 'd-place2'],
     ]);
-    const lines = (id: string) => textOf(at(id)).lines;
+    const lines = (id: string) => textOf(at(id)).lines.map((l) => say(l));
     expect(lines('b-place')[0]).toBe('Prijíma tvojho poslanca na sľub Zrušenie štátnej zdravotnej poisťovne (1 z 3).');
     expect(lines('d-critic')).toEqual(['Odstraňuje tvojho poslanca z Luciinho sľubu Zrušenie štátnej zdravotnej poisťovne.']);
   });
 
   it('keeps the player from playing anything else than the step asks for', () => {
     const t1 = at('t1');
-    expect(act(t1, { type: 'play', cardId: 'individualisti-2', cells: [] })).toMatch(/Zavedenie rovnej dane/);
-    expect(act(at('board'), { type: 'play', cardId: 'individualisti-6', cells: [12, 16] })).toMatch(/Ďalej/);
-    expect(act(at('t3'), { type: 'play', cardId: 'individualisti-4', target: 'b' })).toMatch(/Nina/);
-    expect(act(at('propose'), { type: 'propose', members: [ME, 'c', 'd'], premier: ME })).toMatch(/Luciou/);
+    expect(refusal(t1, { type: 'play', cardId: 'individualisti-2', cells: [] })).toMatch(/Zavedenie rovnej dane/);
+    expect(refusal(at('board'), { type: 'play', cardId: 'individualisti-6', cells: [12, 16] })).toMatch(/Ďalej/);
+    expect(refusal(at('t3'), { type: 'play', cardId: 'individualisti-4', target: 'b' })).toMatch(/Nina/);
+    expect(refusal(at('propose'), { type: 'propose', members: [ME, 'c', 'd'], premier: ME })).toMatch(/Luciou/);
     expect(act(at('opp-play'), { type: 'ready', ready: true })).toMatch(/kartu opozície/);
   });
 
@@ -135,7 +147,7 @@ describe('tutorial script', () => {
         expect(read(r)).not.toMatch(/undefined|NaN/);
         if (stepOf(r).allow && !isDone(r)) {
           const n = act(r, choice(r));
-          if (typeof n === 'string') throw new Error(`${stepOf(r).id}: ${n}`);
+          if (typeof n === 'string' || 'k' in n) throw new Error(`${stepOf(r).id}: ${sk(n)}`);
           r = n;
         } else r = flush(next(r), true);
       }
@@ -161,16 +173,16 @@ describe('tutorial script', () => {
             if (before.turn!.over) continue;
             // Nothing happens unseen: every move adds a line (an answer joins the offer), and the phase waits for the player.
             const [was, is] = [before.turn!.lines, r.turn!.lines];
-            expect(is.length === was.length + 1 || (is.length === was.length && is.join().length > was.join().length)).toBe(true);
+            expect(is.length === was.length + 1 || (is.length === was.length && say(...is).length > say(...was).length)).toBe(true);
             expect(is.length).toBeLessThanOrEqual(6);
             expect(r.s.gov!.step).toBe(before.s.gov!.step);
-            expect(r.turn!.lines.join()).not.toMatch(/undefined|NaN|null/);
+            expect(say(r.turn!.title, ...r.turn!.lines)).not.toMatch(/undefined|NaN|null/);
             if (r.turn!.over && r.turn!.by && r.s.gov!.step === 'committees') seen.add(`${r.s.gov!.year}${r.turn!.by}`);
-            r.turn!.lines.forEach((l) => kinds.add(l.split(' ')[0]!));
+            r.turn!.lines.forEach((l) => kinds.add(sk(l).split(' ')[0]!));
             continue;
           }
           const h = hint(r.s);
-          expect([h.title, ...h.body].join()).not.toMatch(/undefined|NaN/);
+          expect(say(h.title, ...h.body)).not.toMatch(/undefined|NaN/);
           const a = mine.act(r.s, ME);
           if (!a) expect(waitsForClock(r.s)).toBe(true);
           r = openTurn(move(r, a ? { by: ME, action: a } : { clock: true }));

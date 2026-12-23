@@ -1,5 +1,6 @@
 import type { Action } from '@/engine/engine';
 import type { PlayerView } from '@/engine/view';
+import { msg, sk, type Lang, type Text } from '@/i18n/text';
 
 export interface Session {
   code: string;
@@ -8,6 +9,15 @@ export interface Session {
 }
 
 export type BotLevel = 'easy' | 'medium' | 'hard';
+/** Refused by the server; `text` is the reason, translated where it is shown. */
+export class CallError extends Error {
+  constructor(public text: Text) {
+    super(sk(text));
+  }
+}
+/** What to show for anything thrown by a call. */
+export const errorText = (e: unknown): Text => (e instanceof CallError ? e.text : (e as Error).message);
+
 export const BOT_LEVEL_NAME: Record<BotLevel, string> = { easy: 'Ľahký', medium: 'Stredný', hard: 'Ťažký' };
 
 export interface ChatMessage {
@@ -54,12 +64,16 @@ async function call<T>(path: string, init: RequestInit & { token?: string } = {}
     cache: 'no-store',
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Chyba ${res.status}`);
+  if (!res.ok) {
+    const { error, text } = data as { error?: string; text?: Text };
+    throw new CallError(text ?? error ?? msg('Chyba {status}', { status: res.status }));
+  }
   return data as T;
 }
 
 export const api = {
-  create: (name: string) => call<Session>('/api/games', { method: 'POST', body: JSON.stringify({ name }) }),
+  /** `lang`: the language of the room's bots. */
+  create: (name: string, lang: Lang) => call<Session>('/api/games', { method: 'POST', body: JSON.stringify({ name, lang }) }),
   join: (code: string, name: string) =>
     call<Session>(`/api/games/${code}/join`, { method: 'POST', body: JSON.stringify({ name }) }),
   view: (code: string, s: Session | null) =>

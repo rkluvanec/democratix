@@ -147,6 +147,32 @@ describe('AI players', () => {
     expect(row.bots[botId]!.notes).toBe('Človek chce koalíciu.');
   });
 
+  it('speaks the language of the room and uses its card names', async () => {
+    process.env.OPENAI_API_KEY = 'test';
+    const prompts = async (lang?: unknown) => {
+      const host = await createLobby('Roman', lang);
+      await addBot(host.code, host.playerId, host.token, 'hard');
+      await addBot(host.code, host.playerId, host.token, 'medium');
+      await startGame(host.code, host.playerId, host.token);
+      const log: LlmRequest[] = [];
+      for (let i = 0; i < 12; i++) {
+        await runBots(host.code, fakeLlm(log), 10_000);
+        vi.setSystemTime(((await load(host.code)).state!.deadline ?? Date.now()) + 1);
+      }
+      expect(log.length).toBeGreaterThan(3);
+      return log;
+    };
+    for (const r of await prompts('en')) {
+      expect(r.instructions).toContain('Píš po anglicky');
+      expect(r.input).toMatch(/“[A-Z][^”]+” – (sľub hodnoty|aktivita)/);
+      expect(r.input).not.toMatch(/„|strana (Konzervatívn|Progresívn|Umiernen|Stred)/);
+    }
+    for (const r of await prompts({ malformed: true })) {
+      expect(r.instructions).toContain('Píš po slovensky');
+      expect(r.input).toMatch(/„[^“]+“ – (sľub hodnoty|aktivita)/);
+    }
+  });
+
   it('blocks chat during voting', async () => {
     const host = await createLobby('Človek');
     await postChat(host.code, host.playerId, host.token, 'ahoj');

@@ -5,6 +5,8 @@ import { CARD_BY_ID } from './cards';
 import type { Action, PlayParams } from './engine';
 import { ORIENTATIONS, comboName, spectrum, type Dir } from './orientations';
 import type { GameState, PlayerState } from './state';
+import { DICT } from '@/i18n/dict';
+import { render, type Lang } from '@/i18n/text';
 
 export const DIR_NAME: Record<Dir, string> = {
   L: 'ľavica (červená)',
@@ -106,7 +108,7 @@ function goalText(p: PlayerState): string {
   return `za hlas ÁNO pre splnený sľub iného hráča získavaš body pri smere: ${gain}; strácaš pri smere: ${lose}`;
 }
 
-export function describeState(s: GameState, me: string, opts: { botIds?: string[]; logLines?: number } = {}): string {
+export function describeState(s: GameState, me: string, opts: { botIds?: string[]; logLines?: number; lang?: Lang } = {}): string {
   const p = s.players.find((x) => x.id === me)!;
   const bots = new Set(opts.botIds ?? []);
   const L: string[] = [];
@@ -173,6 +175,7 @@ export function describeState(s: GameState, me: string, opts: { botIds?: string[
     if (g.revealed) L.push(`Na brífingu odhalené: ${Object.entries(g.revealed).map(([id, o]) => `${name(s, id)} ${o.card === 'kritika' ? 'kritika' : 'antikampaň'} (${o.count})`).join(', ') || 'nič'}.`);
   }
   const n = opts.logLines ?? 12;
-  L.push(`Posledné udalosti:\n${s.log.slice(-n).map((l) => `  - ${l.msg}`).join('\n')}`);
+  const lang = opts.lang ?? 'sk';
+  L.push(`Posledné udalosti:\n${s.log.slice(-n).map((l) => `  - ${render(lang, DICT[lang], l.text ?? l.msg)}`).join('\n')}`);
   return L.join('\n');
 }
