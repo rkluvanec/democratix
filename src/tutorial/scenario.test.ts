@@ -51,6 +51,17 @@ describe('tutorial script', () => {
     expect(me(r).seats).toBe(5);
   });
 
+  it('says nothing about the government part before the elections are over', () => {
+    const scoring = /vlád|koalíc|opozíc|kritik|antikampa|hlasu|hlasov|parlament|premiér|výbor|bodov za|získaš .* b\./i;
+    let r = flush(startRun(NOW), true);
+    for (; stepOf(r).chapter < 2; r = flush(next(finishStep(r)), true)) if (stepOf(r).id !== 'welcome') expect(read(r), stepOf(r).id).not.toMatch(scoring);
+    expect(r.s.campaign).toBeFalsy();
+    expect(stepOf(r).id).toBe('election');
+    // Every way of scoring is explained before the first decision of the government part.
+    const order = STEPS.map((st) => st.id);
+    for (const id of ['goal-own', 'goal-gain', 'goal-lose', 'goal-opposition']) expect(order.indexOf(id)).toBeLessThan(order.indexOf('propose'));
+  });
+
   it('keeps the player from playing anything else than the step asks for', () => {
     const t1 = at('t1');
     expect(act(t1, { type: 'play', cardId: 'individualisti-2', cells: [] })).toMatch(/Zavedenie rovnej dane/);

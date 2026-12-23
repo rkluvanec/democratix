@@ -1,6 +1,7 @@
 // The tutorial: a model game against three easy rivals that runs only in the browser.
 // The engine and the heuristic bots are the real ones; decks and the rivals' first moves are scripted,
-// so that every rule, option and goal comes up. Pure functions: the UI and the tests drive the same steps.
+// so that every rule, option and goal comes up. The campaign is explained on its own; what happens after the
+// elections (scoring of promises, coalition, opposition cards) comes only once they are over. Pure functions: the UI and the tests drive the same steps.
 
 import { CARD_BY_ID } from '@/engine/cards';
 import { apply, createGame, tick, type Action } from '@/engine/engine';
@@ -16,7 +17,7 @@ const STEFAN = 'c';
 const NINA = 'd';
 const RIVALS = [LUCIA, STEFAN, NINA];
 
-export const CHAPTERS = ['Strany', 'Ciele', 'Kampaň', 'Voľby a koalícia', 'Vláda: koalícia', 'Vláda: opozícia', 'Dohraj hru'] as const;
+export const CHAPTERS = ['Strany', 'Kampaň', 'Voľby a body', 'Koalícia', 'Vláda: koalícia', 'Vláda: opozícia', 'Dohraj hru'] as const;
 
 export type Figure =
   | { type: 'goal'; mark?: 'seats' | 'own' | 'gain' | 'lose' | 'spectrum' }
@@ -320,8 +321,8 @@ function votes(chapter: number, year: number, extra: (i: number) => { vote?: str
 export const STEPS: Step[] = [
   // ------------------------------------------------------------------ 0 strany
   read(0, 'welcome', 'Vitaj v Democratixe', [
-    'Vedieš politickú stranu. Najprv bojuješ o voličov, potom skladáš koalíciu a 4 roky sa vládne.',
-    'Vyhráva strana s najviac politickými bodmi.',
+    'Vedieš politickú stranu. Vyhráva strana s najviac politickými bodmi.',
+    'Hra má dve časti: predvolebnú kampaň a vládne obdobie. Začneme kampaňou, k vláde sa dostaneme až po voľbách.',
     'Toto je ukážková hra proti 3 ľahkým súperom. Čas tu nebeží a nič nepokazíš.',
   ], { reveal: 0 }),
   read(0, 'econ', 'Žreb 1: ekonomická orientácia', [
@@ -334,114 +335,92 @@ export const STEPS: Step[] = [
   ], { reveal: 2 }),
   read(0, 'party', 'Tvoja strana: Progresívna pravica', [
     'Z oboch orientácií vznikne strana. Od každej dostaneš balíček 8 kariet, spolu 16.',
-    'Zelený a žltý štvorček ukazujú, ktoré sľuby ti prinášajú body. Mriežka ukazuje, kde získavaš voličov.',
+    'Mriežka ukazuje, kde na plániku získavaš voličov. Znamienka + a − aj zvyšok cieľovej karty si vysvetlíme až po voľbách.',
     'Keď hrajú iba traja, každý si pridá ešte tretí balíček.',
   ], { reveal: 3, target: `.party[data-player="${ME}"]` }),
   read(0, 'rivals', 'Súperi', [
     'Lucia má s tebou spoločnú pravicu. Nina má spoločný progresívny smer, ale opačnú ekonomiku. Štefan ide v spoločenských otázkach proti tebe.',
-    'Kto má s tebou spoločnú farbu, je prirodzený partner do koalície.',
-    'Kliknutím na stranu si pozrieš jej cieľ a karty.',
+    'Porovnaj si mriežky: najviac spoločných políčok má s tebou Lucia, najmenej Štefan.',
+    'Kliknutím na stranu si pozrieš jej karty.',
   ], { reveal: 3 }),
 
-  // ------------------------------------------------------------------- 1 ciele
-  read(1, 'goal', 'Tvoja cieľová karta', [
-    'Sú na nej všetky spôsoby, ako získavaš a strácaš body. Prejdeme si ich po jednom.',
-    'V hre ju nájdeš vždy pri svojej strane.',
+  // ------------------------------------------------------------------ 1 kampaň
+  read(1, 'goal-seats', 'O čo ide v kampani', [
+    'V kampani ide o jediné: získať čo najviac voličov.',
+    'Každý tvoj volič sa po voľbách zmení na poslanca a za každého poslanca má tvoja strana 1 bod.',
   ], {
     enter: [...PLAYERS.map(({ id }) => does(id, { type: 'ready', ready: true })), { set: stack }],
-    figure: { type: 'goal' },
+    figure: { type: 'goal', mark: 'seats' },
   }),
-  read(1, 'goal-seats', 'Cieľ 1: zvolení poslanci', [
-    'Každý volič na plániku sa po voľbách zmení na tvojho poslanca.',
-    'Za každého poslanca máš hneď 1 bod. Poslanci ti potom 4 roky pomáhajú aj pri sľuboch a hlasovaní.',
-  ], { figure: { type: 'goal', mark: 'seats' } }),
-  read(1, 'goal-own', 'Cieľ 2: vlastné sľuby', [
-    'Keď parlament schváli tvoj sľub, získaš jeho hodnotu za každého svojho poslanca, ktorý ho pripravoval.',
-    'Príklad: sľub s hodnotou 3 a na ňom 3 tvoji poslanci, to je 9 bodov.',
-  ], { figure: { type: 'goal', mark: 'own' } }),
-  read(1, 'goal-gain', 'Cieľ 3: sľuby v tvojom smere', [
-    'Body máš aj za cudzie sľuby. Ak hlasuješ ÁNO za pravicový alebo progresívny sľub a ten prejde, získaš jeho hodnotu.',
-    'Platí to v koalícii aj v opozícii.',
-  ], { figure: { type: 'goal', mark: 'gain' } }),
-  read(1, 'goal-lose', 'Pozor na sľuby proti tebe', [
-    'Ak hlasuješ ÁNO za ľavicový alebo konzervatívny sľub a ten prejde, jeho hodnotu stratíš.',
-    'Pri hlase NIE nestrácaš nič. Sivé sľuby ti body nedajú ani nevezmú.',
-  ], { figure: { type: 'goal', mark: 'lose' } }),
-  read(1, 'goal-opposition', 'Cieľ 4: opozícia', [
-    'Kto sa nedostane do koalície, má dve karty navyše: Kritiku a Antikampaň. Aj nimi sa získavajú body, takže vyhrať môže aj opozícia.',
-    'Obe si vyskúšame vo vláde.',
-  ], { figure: { type: 'opposition' } }),
   read(1, 'goal-spectrum', 'Tvoje spektrum', [
     'Voličov získavaš iba na 15 políčkach svojho spektra, teda v rohu medzi pravicou a progresívnym smerom.',
     'Stredové políčko patrí všetkým. Spektrá strán sa prekrývajú, o spoločné políčka sa bojuje.',
   ], { figure: { type: 'goal', mark: 'spectrum' } }),
-
-  // ------------------------------------------------------------------ 2 kampaň
-  read(2, 'board', 'Hrací plánik', [
+  read(1, 'board', 'Hrací plánik', [
     'Každé políčko je jeden volič. Kampaň sa končí, keď je na plániku 15 voličov.',
     'Stmavené políčka do tvojho spektra nepatria.',
   ], { target: '.board' }),
-  read(2, 'players', 'Strany na jednom mieste', [
+  read(1, 'players', 'Strany na jednom mieste', [
     'Tu vidíš, kto má koľko voličov. Zvýraznená je strana na ťahu, teraz si to ty.',
     'Počet kariet v ruke, vyložené sľuby aj obmedzenia strán nájdeš tiež tu. Na telefóne na strany ťukni.',
   ], { target: '.players | .pstrip' }),
-  read(2, 'hand', 'Tvoje karty', [
+  read(1, 'hand', 'Tvoje karty', [
     'V ruke máš 4 karty. Na ťahu zahráš jednu a na konci ťahu si jednu potiahneš.',
     'Sľuby majú vľavo hore číslo. Ostatné karty sú aktivity.',
     'Odhodiť kartu smieš, iba ak sa žiadna z ruky nedá zahrať.',
   ], { target: '.hand' }),
-  read(2, 'promise', 'Karta sľubu', [
-    'Zahraný sľub ostane vyložený pred tebou a vo vláde ho môžeš splniť.',
-    'Číslo je jeho hodnota. Sľub s hodnotou 3 dá v kampani 2 voličov, s hodnotou 2 jedného a s hodnotou 1 žiadneho.',
-    'Vyššia hodnota prinesie viac bodov, ale vo vláde potrebuje viac poslancov.',
+  read(1, 'promise', 'Karta sľubu', [
+    'Sľuby sú hlavný zdroj voličov. Zahraný sľub ostane vyložený pred tebou.',
+    'Číslo je jeho hodnota. Sľub s hodnotou 3 ti dá 2 voličov, s hodnotou 2 jedného a s hodnotou 1 žiadneho.',
+    'Vykladaj ich bez obáv: za nesplnený sľub nie je žiadny trest.',
   ], { target: `.hand [data-card="${TAX}"]` }),
-  doIt(2, 't1', 'Tvoj prvý ťah', [
+  doIt(1, 't1', 'Tvoj prvý ťah', [
     'Klikni na sľub a potom na 2 voľné políčka. Vyznačené sú tentoraz tie, kam dosiahne aj Nina. Uvidíš, čo to znamená.',
   ], `Zahraj ${cardName(TAX)} a umiestni 2 voličov.`, {
     ...playCard(TAX, (s) => ({ cells: overlap(s).slice(0, 2) })),
     cells: overlap,
   }),
-  read(2, 't1-after', 'Prví voliči', [
+  read(1, 't1-after', 'Prví voliči', [
     'Na plániku máš 2 voličov, sľub leží pri tvojej strane a z balíčka ti pribudla nová karta.',
     'Teraz idú súperi. Hrá sa po poradí v zozname strán.',
   ], { target: '.board' }),
-  read(2, 'b1', 'Lucia hrá sľub', [
+  read(1, 'b1', 'Lucia hrá sľub', [
     'Lucia vykladá sľub s hodnotou 3 a získava 2 voličov. Kartu, ktorú zahrá súper, vždy uvidíš zväčšenú.',
   ], { spot: true, enter: [play(LUCIA, INSURANCE, (s) => ({ cells: spots(s, LUCIA, 2, [cell(3, 4), cell(2, 4), cell(4, 4), cell(3, 3)]) }))] }),
-  read(2, 'c1', 'Štefan hrá sľub', ['Aj Štefan získava 2 voličov. Všetko, čo sa stalo, si môžeš prečítať v časti Priebeh hry.'], {
+  read(1, 'c1', 'Štefan hrá sľub', ['Aj Štefan získava 2 voličov. Všetko, čo sa stalo, si môžeš prečítať v časti Priebeh hry.'], {
     spot: true,
     enter: [play(STEFAN, 'centristi-6', (s) => ({ cells: spots(s, STEFAN, 2, [cell(1, 4), cell(1, 3), cell(2, 3), cell(0, 4)]) }))],
   }),
-  read(2, 'd1', 'Nina ti berie voliča', [
+  read(1, 'd1', 'Nina ti berie voliča', [
     'Toto je aktivita: Nina presviedča tvojho voliča a jeho figúrku nahrádza svojou.',
     'Môže to urobiť iba na políčku zo svojho spektra. Voliči tam, kam súperi nedosiahnu, sú v bezpečí.',
   ], {
     spot: true,
     enter: [play(NINA, 'kolektivisti-1', (s) => ({ cells: spec(s, NINA).filter((c) => s.board[c] === ME).slice(0, 1) }))],
   }),
-  doIt(2, 't2', 'Vráť úder', [
+  doIt(1, 't2', 'Vráť úder', [
     'Presviedčať vieš aj ty. Oplatí sa brať silnejšiemu súperovi a na políčkach, z ktorých ti voliča ťažko vezmú späť.',
     'Počet voličov na plániku sa presviedčaním nemení.',
   ], `Zahraj ${cardName('individualisti-2')} a vyber 2 cudzích voličov.`, playCard('individualisti-2', (s) => ({ cells: rivalsInMine(s).slice(0, 2) }))),
-  read(2, 'b2', 'Lucia hrá malý sľub', [
-    'Sľub s hodnotou 1 nedáva žiadneho voliča. Zato ho vo vláde pripraví jediný poslanec za jediný rok.',
+  read(1, 'b2', 'Lucia hrá malý sľub', [
+    'Sľub s hodnotou 1 nedáva žiadneho voliča. Načo je dobrý, uvidíš po voľbách.',
   ], { spot: true, enter: [play(LUCIA, 'kapitalisti-8')] }),
-  read(2, 'c2', 'Štefan ťa obmedzuje', [
+  read(1, 'c2', 'Štefan ťa obmedzuje', [
     'Niektoré aktivity brzdia súperov. V najbližšom ťahu nesmieš hrať sľub.',
     'Obmedzenie platí iba na jeden ťah a vidíš ho aj pri svojej strane.',
   ], { spot: true, enter: [play(STEFAN, 'centristi-4', () => ({ target: ME }))] }),
-  read(2, 'd2', 'Nina hrá sľub', ['Nina získava ďalších 2 voličov. Na ťahu si zasa ty, ale bez sľubov.'], {
+  read(1, 'd2', 'Nina hrá sľub', ['Nina získava ďalších 2 voličov. Na ťahu si zasa ty, ale bez sľubov.'], {
     spot: true,
     enter: [play(NINA, 'kolektivisti-6', (s) => ({ cells: spots(s, NINA, 2, [cell(1, 0), cell(2, 1), cell(3, 0), cell(1, 1), cell(2, 0)]) }))],
   }),
-  read(2, 'activities', 'Čo všetko vedia aktivity', [
+  read(1, 'activities', 'Čo všetko vedia aktivity', [
     'Každý balíček má 2 presviedčacie karty a 3 špeciálne. Toto sú všetky účinky v hre.',
     'Text účinku je vždy priamo na karte. Kliknutím kedykoľvek kartu zväčšíš.',
   ], { figure: { type: 'activities' } }),
-  doIt(2, 't3', 'Zablokuj súpera', [
-    'Investigatívny novinár zakáže vybranej strane zahrať v jej najbližšom ťahu sľub. Sľub je hlavný zdroj voličov, preto to zabolí.',
+  doIt(1, 't3', 'Zablokuj súpera', [
+    'Investigatívny novinár zakáže vybranej strane zahrať v jej najbližšom ťahu sľub. Bez sľubu sa noví voliči získavajú ťažko, preto to zabolí.',
   ], 'Zahraj Investigatívneho novinára a vyber Ninu.', playCard('individualisti-4', () => ({ target: NINA }), NINA)),
-  read(2, 'round3', 'Súperi sú na ťahu', [
+  read(1, 'round3', 'Súperi sú na ťahu', [
     'Lucia získava voličov veľkým sľubom, Štefan vykladá malý.',
     'Nina kvôli tebe sľub hrať nesmie, a tak vracia úder: v najbližšom ťahu smieš hrať iba sľub.',
   ], {
@@ -452,11 +431,11 @@ export const STEPS: Step[] = [
       play(NINA, 'kolektivisti-4', () => ({ target: ME })),
     ],
   }),
-  doIt(2, 't4', 'Stredný sľub', [
+  doIt(1, 't4', 'Stredný sľub', [
     'Sľub s hodnotou 2 ti dá 1 voliča. Vyber mu políčko, kam dosiahne čo najmenej súperov.',
     'V online hre máš na ťah 60 sekúnd. Kto nestihne, príde o náhodnú kartu z ruky.',
   ], `Zahraj ${cardName(DOCTOR)} a umiestni 1 voliča.`, playCard(DOCTOR, (s) => ({ cells: freeOf(s, ME).slice(-1) }))),
-  read(2, 'round4', 'Kampaň vrcholí', [
+  read(1, 'round4', 'Kampaň vrcholí', [
     'Po ťahoch súperov je na plániku 14 voličov. Pätnásty kampaň okamžite ukončí.',
     'Kto by mal vtedy získať dvoch voličov, položí už iba jedného.',
     'Keby sa všetky sľuby minuli skôr, každá strana by na konci svojho ťahu dostala jedného voliča zadarmo.',
@@ -468,22 +447,47 @@ export const STEPS: Step[] = [
       play(NINA, 'kolektivisti-8'),
     ],
   }),
-  doIt(2, 't5', 'Posledný ťah kampane', [
-    'Tentoraz môžeš kampaň ukončiť ty. Progresívny sľub s hodnotou 3 sa ti zíde aj vo vláde.',
+  doIt(1, 't5', 'Posledný ťah kampane', [
+    'Tentoraz môžeš kampaň ukončiť ty. Sľub s hodnotou 3 by ti dal 2 voličov, na plánik sa však zmestí už iba jeden.',
   ], `Zahraj ${cardName(CHURCH)} a umiestni posledného voliča.`, playCard(CHURCH, (s) => ({ cells: freeOf(s, ME).slice(0, 1) }))),
 
-  // ----------------------------------------------------------------- 3 koalícia
-  read(3, 'election', 'Výsledky volieb', (s) => [
+  // ------------------------------------------------------- 2 voľby a body
+  read(2, 'election', 'Výsledky volieb', (s) => [
     `Voliči sa zmenili na poslancov. Tvoja strana ich má ${seats(s, ME)}, a teda má aj ${bodov(seats(s, ME))}.`,
     'Pri rovnosti je vyššie strana s menším počtom sľubov. Strana bez jediného poslanca z hry vypadáva.',
   ], { target: '.center-panel' }),
+  read(2, 'goal', 'Teraz prídu na rad sľuby', [
+    'Po kampani sa 4 roky vládne. Strany plnia sľuby, ktoré v kampani vyložili, a získavajú za ne ďalšie body.',
+    'Sľub splníš tak, že ho tvoji poslanci pripravia a parlament ho schváli.',
+    'Koľko bodov ti sľuby prinesú, ukazuje pravá časť tvojej cieľovej karty. Prejdeme si ju po riadkoch.',
+  ], { figure: { type: 'goal' } }),
+  read(2, 'goal-own', 'Body za vlastné sľuby', [
+    'Keď parlament schváli tvoj sľub, získaš jeho hodnotu za každého svojho poslanca, ktorý ho pripravoval.',
+    'Príklad: sľub s hodnotou 3 a na ňom 3 tvoji poslanci, to je 9 bodov.',
+    'Hodnota zároveň určuje, koľko poslancov treba. Sľub s hodnotou 1 preto pripraví jediný poslanec.',
+  ], { figure: { type: 'goal', mark: 'own' } }),
+  read(2, 'goal-gain', 'Body za cudzie sľuby', [
+    'Ak hlasuješ ÁNO za cudzí pravicový alebo progresívny sľub a ten prejde, získaš jeho hodnotu.',
+    'Práve tieto dva smery ukazuje zelený a žltý štvorček pri tvojej strane.',
+  ], { figure: { type: 'goal', mark: 'gain' } }),
+  read(2, 'goal-lose', 'Pozor na sľuby proti tebe', [
+    'Ak hlasuješ ÁNO za ľavicový alebo konzervatívny sľub a ten prejde, jeho hodnotu stratíš.',
+    'Pri hlase NIE nestrácaš nič. Sivé sľuby ti body nedajú ani nevezmú.',
+  ], { figure: { type: 'goal', mark: 'lose' } }),
+
+  // ------------------------------------------------------ 3 koalícia a opozícia
   read(3, 'coalition', 'Koalícia', [
     'Vládnuť budú strany, ktoré majú spolu väčšinu: aspoň 8 z 15 poslancov. Navrhuje sa od najsilnejšej strany.',
     'Každý navrhnutý partner musí súhlasiť, jedno NIE stačí na odmietnutie. Po 2 neúspešných kolách vytvoria koalíciu najsilnejšie strany.',
-    'Koalícia si navzájom schvaľuje sľuby. Opozícia získava body svojimi kartami.',
+    'Koalícia má dosť hlasov, aby si navzájom schválila sľuby.',
   ], { target: '.center-panel' }),
+  read(3, 'goal-opposition', 'Opozícia', [
+    'Kto sa do koalície nedostane, je v opozícii. Aj tak pripravuje sľuby a hlasuje, navyše má dve karty.',
+    'Antikampaň dáva bod za každého poslanca, ktorého na ňu strana položí, ak ju nezahrá aj niekto ďalší.',
+    'Kritika odstráni poslanca zo sľubu súpera. Body dáva, iba keď ju zahrajú aspoň dve strany a nikto nezahrá Antikampaň.',
+  ], { figure: { type: 'opposition' } }),
   doIt(3, 'propose', 'Navrhni koalíciu', (s) => [
-    `Lucia má s tebou spoločnú pravicu a spolu máte ${poslanci(seats(s, ME) + seats(s, LUCIA))}.`,
+    `Partnera hľadaj medzi stranami s rovnakou farbou, ich sľuby prinášajú body aj tebe. S Luciou máš spoločnú pravicu a spolu máte ${poslanci(seats(s, ME) + seats(s, LUCIA))}.`,
     'Premiér určuje poradie hlasovania o sľuboch. Nechaj túto výhodu svojej strane.',
   ], 'Zaškrtni Luciu, premiéra nechaj pri svojej strane a klikni na Navrhnúť.', {
     allow: (a) =>
