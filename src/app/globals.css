@@ -73,6 +73,16 @@ h3 { font-size: 16px; }
 .home-form .lang-switch { align-self: flex-end; }
 .home-form .lang-switch button { padding: 5px 12px; }
 
+/* Chat: switch of the automatic translation, mark of a translated message */
+.chat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.switch input { appearance: none; flex: none; width: 26px; height: 15px; margin: 0; padding: 0; border: 1px solid var(--muted); border-radius: 8px; background: none; position: relative; cursor: pointer; }
+.switch input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.switch input:checked { background: #fff; border-color: #fff; }
+.switch input:checked::after { left: 13px; background: #000; }
+.chat-tr { margin-left: 6px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--muted); font-size: 11px; font-weight: 400; text-decoration: underline; text-underline-offset: 2px; }
+.chat-tr:hover:not(:disabled) { background: none; color: #fff; }
+
 /* Cards */
 .card { position: relative; flex: 0 0 auto; border-radius: 6%/4.2%; }
 .card-img { display: block; width: 100%; border-radius: 6%/4.2%; }

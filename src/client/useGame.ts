@@ -6,7 +6,7 @@ import { rename } from '@/i18n/people';
 import type { Text } from '@/i18n/text';
 import { api, errorText, loadSession, type ClientView, type Session } from './api';
 import type { Action } from '@/engine/engine';
-import { useT, type T } from './lang';
+import { useLang, useT, type T } from './lang';
 
 const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPA_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -23,7 +23,13 @@ function withLocalNames(view: ClientView, t: T): ClientView {
   };
 }
 
+/** Kept in the browser: this person reads the chat as it was written. */
+const ORIGINAL_KEY = 'dx:chat-original';
+
 export function useGame(code: string) {
+  const { lang } = useLang();
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const [session, setSession] = useState<Session | null>(null);
   const [view, setView] = useState<ClientView | null>(null);
   const [error, setError] = useState<Text | null>(null);
@@ -35,7 +41,7 @@ export function useGame(code: string) {
     if (inflight.current) return;
     inflight.current = true;
     try {
-      const v = await api.view(code, sessionRef.current);
+      const v = await api.view(code, sessionRef.current, langRef.current);
       setView((old) => (old && old.version > v.version ? old : v));
       setClockOffset(v.serverTime - Date.now());
     } catch (e) {
@@ -79,6 +85,29 @@ export function useGame(code: string) {
     const id = setTimeout(() => void refresh(), Math.max(ms, 300));
     return () => clearTimeout(id);
   }, [deadline, clockOffset, refresh]);
+
+  // Automatic translation of the chat: on unless turned off here before. Null until the browser's storage is read.
+  const [translate, setTranslate] = useState<boolean | null>(null);
+  useEffect(() => setTranslate(localStorage.getItem(ORIGINAL_KEY) !== '1'), []);
+  const changeTranslate = useCallback((on: boolean) => {
+    if (on) localStorage.removeItem(ORIGINAL_KEY);
+    else localStorage.setItem(ORIGINAL_KEY, '1');
+    setTranslate(on);
+  }, []);
+
+  // The server prepares the chat in the languages of the players: tell it when this one changes something.
+  // Only a change here counts, so that two windows of one player do not keep overwriting each other.
+  const mine = view?.lobby.players.find((p) => p.id === view.me) ?? null;
+  const mineRef = useRef(mine);
+  mineRef.current = mine;
+  const joined = mine !== null;
+  useEffect(() => {
+    const p = mineRef.current;
+    const s = sessionRef.current;
+    if (translate === null) return;
+    if (!joined || !p || !s || (p.lang === lang && !p.original === translate)) void refresh();
+    else void api.reader(s, lang, !translate).catch(() => {}).then(refresh);
+  }, [joined, lang, translate, refresh]);
 
   const act = useCallback(
     async (a: Action) => {
@@ -133,5 +162,5 @@ export function useGame(code: string) {
   const t = useT();
   const shown = useMemo(() => view && withLocalNames(view, t), [view, t]);
 
-  return { session, setSession: setNewSession, view: shown, error, setError, act, sendChat, backToLobby, refresh, clockOffset };
+  return { session, setSession: setNewSession, view: shown, error, setError, act, sendChat, translate: translate ?? true, setTranslate: changeTranslate, backToLobby, refresh, clockOffset };
 }

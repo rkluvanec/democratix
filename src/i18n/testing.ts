@@ -8,7 +8,7 @@ import { DICT } from './dict';
 import { LANGS, render, type Dict, type Lang, type Text } from './text';
 
 /** Slovak on purpose: prompts, names and styles of AI players, and the drawing of printed cards (own texts in faces.*). */
-const SKIP = /(\.test\.tsx?|\/engine\/(describe|strategy|cards|orientations)\.ts|\/server\/(bots|names|llm)\.ts|\/src\/i18n\/.*)$/;
+const SKIP = /(\.test\.tsx?|\/engine\/(describe|strategy|cards|orientations)\.ts|\/server\/(bots|names|llm|glossary|translate)\.ts|\/src\/i18n\/.*)$/;
 const CALLS = new Set(['t', 'rich', 'msg', 'fail', 'serverText', 'GameError', 'ApiError', 'CallError']);
 const SLOVAK = /[áäčďéíĺľňóôŕšťúýž]/i;
 /** Words of a text without diacritics: "Koniec hry", "Hlasuj NIE." */

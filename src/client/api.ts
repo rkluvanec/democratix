@@ -27,12 +27,14 @@ export interface ChatMessage {
   name: string;
   bot: boolean;
   text: string;
+  /** The text in the reader's language, when it was written in another one. */
+  tr?: string;
 }
 
 export interface ClientView {
   code: string;
   version: number;
-  lobby: { host: string; players: { id: string; name: string; bot?: BotLevel }[] };
+  lobby: { host: string; players: { id: string; name: string; bot?: BotLevel; lang?: Lang; original?: boolean }[] };
   me: string | null;
   game: PlayerView | null;
   chat: ChatMessage[];
@@ -74,10 +76,10 @@ async function call<T>(path: string, init: RequestInit & { token?: string } = {}
 export const api = {
   /** `lang`: the language of the room's bots. */
   create: (name: string, lang: Lang) => call<Session>('/api/games', { method: 'POST', body: JSON.stringify({ name, lang }) }),
-  join: (code: string, name: string) =>
-    call<Session>(`/api/games/${code}/join`, { method: 'POST', body: JSON.stringify({ name }) }),
-  view: (code: string, s: Session | null) =>
-    call<ClientView>(`/api/games/${code}?p=${encodeURIComponent(s?.playerId ?? '')}`, { token: s?.token }),
+  join: (code: string, name: string, lang: Lang) =>
+    call<Session>(`/api/games/${code}/join`, { method: 'POST', body: JSON.stringify({ name, lang }) }),
+  view: (code: string, s: Session | null, lang: Lang) =>
+    call<ClientView>(`/api/games/${code}?p=${encodeURIComponent(s?.playerId ?? '')}&l=${lang}`, { token: s?.token }),
   start: (s: Session) =>
     call(`/api/games/${s.code}/start`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId }) }),
   backToLobby: (s: Session) =>
@@ -88,6 +90,9 @@ export const api = {
     call(`/api/games/${s.code}/bots`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId, remove: botId }) }),
   chat: (s: Session, text: string) =>
     call(`/api/games/${s.code}/chat`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId, text }) }),
+  /** `original`: other people's messages stay as they were written. */
+  reader: (s: Session, lang: Lang, original: boolean) =>
+    call(`/api/games/${s.code}/reader`, { method: 'POST', token: s.token, body: JSON.stringify({ playerId: s.playerId, lang, original }) }),
   act: (s: Session, action: Action) =>
     call(`/api/games/${s.code}/action`, {
       method: 'POST',

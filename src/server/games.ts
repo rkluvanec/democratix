@@ -7,6 +7,7 @@ import { botName, isBotLevel, newMemory } from './bots';
 import { nameForms } from '@/i18n/people';
 import { isLang } from '@/i18n/text';
 import { ApiError, load, mutate, pushChat } from './rows';
+import { roomLang } from './translate';
 import { cleanText, sameDigest, validPlayerId } from './security';
 import { pingKey, store, type ChatMessage, type GameRow } from './store';
 
@@ -29,9 +30,10 @@ export interface Session {
   token: string;
 }
 
-/** `lang`: the language in which bots speak unless somebody writes to them in another one. */
+/** `lang`: the creator's language, which is also the first one of the room's bots. */
 export async function createLobby(name: unknown, lang?: unknown): Promise<Session> {
   const nm = cleanName(name);
+  const own = isLang(lang) ? lang : 'sk';
   for (let i = 0; i < 10; i++) {
     const code = newCode();
     const playerId = newId();
@@ -39,7 +41,7 @@ export async function createLobby(name: unknown, lang?: unknown): Promise<Sessio
     const ok = await store().create({
       code,
       version: 0,
-      lobby: { host: playerId, players: [{ id: playerId, name: nm }], lang: isLang(lang) ? lang : 'sk' },
+      lobby: { host: playerId, players: [{ id: playerId, name: nm, lang: own }], lang: own },
       tokens: { [playerId]: hash(token) },
       state: null,
       chat: [],
@@ -56,7 +58,7 @@ function auth(row: GameRow, playerId: unknown, token: unknown): string | null {
   return sameDigest(row.tokens[playerId], hash(token)) ? playerId : null;
 }
 
-export async function joinLobby(code: string, name: unknown): Promise<Session> {
+export async function joinLobby(code: string, name: unknown, lang?: unknown): Promise<Session> {
   const nm = cleanName(name);
   const playerId = newId();
   const token = randomBytes(24).toString('base64url');
@@ -64,7 +66,7 @@ export async function joinLobby(code: string, name: unknown): Promise<Session> {
     if (r.state) throw new ApiError('Hra už začala');
     if (r.lobby.players.length >= 5) throw new ApiError('Hra je plná (max. 5 hráčov)');
     if (r.lobby.players.some((p) => (p.bot ? nameForms(p.name) : [p.name]).some((n) => n.toLowerCase() === nm.toLowerCase()))) throw new ApiError('Toto meno už niekto má');
-    r.lobby.players.push({ id: playerId, name: nm });
+    r.lobby.players.push({ id: playerId, name: nm, ...(isLang(lang) && { lang }) });
     r.tokens[playerId] = hash(token);
     return r;
   });
@@ -80,6 +82,22 @@ export async function addBot(code: string, playerId: unknown, token: unknown, le
     const id = newId();
     r.lobby.players.push({ id, name: botName(r.lobby.players.map((p) => p.name)), bot: level });
     r.bots[id] = newMemory();
+    return r;
+  });
+}
+
+/** The language in which a player reads the game, and whether they want the chat translated into it. */
+export async function setReader(code: string, playerId: unknown, token: unknown, lang: unknown, original: unknown) {
+  if (!isLang(lang)) throw new ApiError('Neznámy jazyk');
+  await mutate(code, (r) => {
+    const me = auth(r, playerId, token);
+    if (!me) throw new ApiError('Neplatné prihlásenie', 403);
+    const p = r.lobby.players.find((x) => x.id === me)!;
+    if (p.lang === lang && !!p.original === !!original) return null;
+    p.lang = lang;
+    if (original) p.original = true;
+    else delete p.original;
+    if (me === r.lobby.host) r.lobby.lang = lang;
     return r;
   });
 }
@@ -113,7 +131,7 @@ export async function postChat(code: string, playerId: unknown, token: unknown, 
     const mine = r.chat.filter((m) => m.from === me && now - m.at < 10_000).length;
     if (mine >= 5) throw new ApiError('Píšeš príliš rýchlo');
     const p = r.lobby.players.find((x) => x.id === me)!;
-    pushChat(r, { from: me, name: p.name, bot: false, text: t }, now);
+    pushChat(r, { from: me, name: p.name, bot: false, text: t, lang: p.lang ?? roomLang(r) }, now);
     return r;
   });
 }
@@ -165,19 +183,22 @@ export async function act(code: string, playerId: unknown, token: unknown, actio
   });
 }
 
+/** A chat message as one reader gets it: `tr` is the text in their language, if there is one. */
+export type ViewMessage = Omit<ChatMessage, 'tr' | 'lang'> & { tr?: string };
+
 export interface ClientView {
   code: string;
   version: number;
   lobby: GameRow['lobby'];
   me: string | null;
   game: PlayerView | null;
-  chat: ChatMessage[];
+  chat: ViewMessage[];
   serverTime: number;
   /** Realtime channel key for this game (see pingKey). */
   ping: string;
 }
 
-export async function getView(code: string, playerId: unknown, token: unknown): Promise<ClientView> {
+export async function getView(code: string, playerId: unknown, token: unknown, lang?: unknown): Promise<ClientView> {
   const now = Date.now();
   let row = await load(code);
   // Apply expired timers lazily on read.
@@ -195,7 +216,7 @@ export async function getView(code: string, playerId: unknown, token: unknown): 
     lobby: row.lobby,
     me,
     game: row.state ? viewFor(row.state, me) : null,
-    chat: row.chat.slice(-100),
+    chat: row.chat.slice(-100).map(({ tr, lang: _, ...m }) => (isLang(lang) && tr?.[lang] ? { ...m, tr: tr[lang] } : m)),
     serverTime: now,
     ping: pingKey(row.code),
   };

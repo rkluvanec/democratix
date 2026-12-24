@@ -5,14 +5,15 @@ import { use, useEffect, useState } from 'react';
 import { api, errorText, saveSession, BOT_LEVEL_NAME, type BotLevel } from '@/client/api';
 import { BotBadge, Chat } from '@/client/Chat';
 import { Game } from '@/client/Game';
-import { LangSwitch, useT } from '@/client/lang';
+import { LangSwitch, useLang, useT } from '@/client/lang';
 import { useGame } from '@/client/useGame';
 
 export default function GamePage({ params }: { params: Promise<{ code: string }> }) {
   const { code: raw } = use(params);
   const t = useT();
+  const { lang } = useLang();
   const code = raw.toUpperCase();
-  const { session, setSession, view, error, setError, act, sendChat, backToLobby, clockOffset } = useGame(code);
+  const { session, setSession, view, error, setError, act, sendChat, translate, setTranslate, backToLobby, clockOffset } = useGame(code);
   const [name, setName] = useState('');
   const [level, setLevel] = useState<BotLevel>('medium');
   // Errors are shown as a toast; hide it after a while.
@@ -105,7 +106,7 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
               disabled={!name.trim()}
               onClick={async () => {
                 try {
-                  const s = await api.join(code, name);
+                  const s = await api.join(code, name, lang);
                   saveSession(s);
                   setSession(s);
                 } catch (e) {
@@ -133,7 +134,7 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
           </button>
         )}
         {joined && !isHost && <span className="muted">{t('Čakáme, kým zakladateľ spustí hru…')}</span>}
-        <Chat fill chat={view.chat} players={view.lobby.players} send={joined ? sendChat : null} />
+        <Chat fill chat={view.chat} players={view.lobby.players} send={joined ? sendChat : null} translate={translate} setTranslate={setTranslate} />
       </main>
     );
   }
@@ -153,6 +154,8 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
         chat={view.chat}
         bots={Object.fromEntries(view.lobby.players.filter((p) => p.bot).map((p) => [p.id, p.bot!]))}
         sendChat={joined ? sendChat : null}
+        translate={translate}
+        setTranslate={setTranslate}
         onLobby={joined ? backToLobby : null}
       />
     </main>
