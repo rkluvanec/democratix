@@ -130,12 +130,18 @@ describe('translation of the chat', () => {
     expect(log[0]!.instructions).toContain('sk Lucia Malinová, en Lucy Malina, de Lucia Malina');
     expect((await load(code)).chat.at(-1)).toMatchObject({ bot: true, text: '[say.sk]', lang: 'sk', tr: { en: '[say.en]', de: '[say.de]' } });
     expect(await reads(code, 'de')).toEqual(['Lucia, ideme spolu?', '[say.de]']);
+    // People call the bot by its first name, which differs too.
+    await postChat(code, sk.playerId, sk.token, 'Lucia?');
+    log.length = 0;
+    await translateChat(code, fake(log));
+    expect(log.at(-1)!.instructions).toContain('sk Lucia, cs Lucie, en Lucy, de Lucia');
+    expect(log.at(-1)!.instructions).toContain('Autor má hru v jazyku sk');
     // Somebody comes later with another language: also what the bot said is translated, in its gender.
     await mutate(code, (r) => (r.lobby.players.splice(1, 1), r));
     await joinLobby(code, 'Petr', 'cs');
     log.length = 0;
     await translateChat(code, fake(log));
-    expect((await load(code)).chat.at(-1)!.tr!.cs).toBe('[m2.cs]');
+    expect((await load(code)).chat[1]!.tr!.cs).toBe('[m2.cs]');
     expect(log.some((r) => r.instructions.includes('Lucia Malinová (žena)'))).toBe(true);
   });
 
