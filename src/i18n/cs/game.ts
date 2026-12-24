@@ -122,6 +122,7 @@ export const GAME_CS: Dict = {
   'Priebeh hry': 'Průběh hry',
   'Chat a priebeh hry': 'Chat a průběh hry',
   'Počas hlasovania sa nediskutuje': 'Během hlasování se nediskutuje',
+  'Hlasuje sa…': 'Hlasuje se…',
   DIVÁK: 'DIVÁK',
   OPAČNE: 'OPAČNĚ',
   'Hráči a tvoja strana': 'Hráči a tvoje strana',

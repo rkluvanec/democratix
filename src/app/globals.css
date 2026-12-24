@@ -465,12 +465,12 @@ h3 { font-size: 16px; }
 .draw.phone .party-who { font-size: 13px; grid-column: 2 / 4; display: flex; min-width: 0; }
 .draw.phone .party-tag { flex: 0 0 auto; }
 .draw.phone .party-tag .badge { font-size: 9px; padding: 0 5px; }
-.draw.phone .party-info { font-size: 11.5px; gap: 3px; line-height: 1.3; }
-.draw.phone .traits { gap: 1px; }
+.draw.phone .party-info { font-size: 11.5px; gap: 2px; line-height: 1.2; }
+.draw.phone .traits { gap: 0; }
 .draw.phone .trait-label { display: none; }
 .draw.phone .trait-dirs { gap: 5px; }
 .draw.phone .trait-dirs > span { gap: 0 6px; }
-.draw.phone .party-name { font-size: 14px; }
+.draw.phone .party-name { font-size: 14px; line-height: 1.1; }
 .draw.phone .relation { display: none; }
 .draw.phone .party-maps { grid-column: 3; grid-row: 2; align-self: center; gap: 4px; }
 .draw.phone .mini-spec { width: min(18cqw, calc(50cqh - 22px)); }

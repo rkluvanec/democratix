@@ -121,6 +121,43 @@ describe('tutorial script', () => {
     expect(act(at('opp-play'), { type: 'ready', ready: true })).toMatch(/kartu opozície/);
   });
 
+  it('lets the player put the first voters on any two cells of the spectrum, and the story still holds', () => {
+    const t1 = at('t1');
+    const spec = [4, 8, 9, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24];
+    const nina = [0, 5, 6, 10, 11, 12, 15, 16, 17, 18, 20, 21, 22, 23, 24];
+    const pairs = spec.flatMap((a, i) => spec.slice(i + 1).map((b) => [a, b]));
+    let spared = 0;
+    for (const cells of pairs) {
+      const placed = act(t1, { type: 'play', cardId: 'individualisti-6', cells });
+      if (typeof placed === 'string' || 'k' in placed) throw new Error(`${cells}: ${sk(placed)}`);
+      const count = (r: Run, id?: string) => r.s.board.filter((x) => (id ? x === id : x)).length;
+      let r = placed;
+      const to = (id: string) => {
+        while (stepOf(r).id !== id) r = flush(next(finishStep(r)), true);
+      };
+      to('b1');
+      // "On the right side, where your spectrums overlap": Lucia never leaves the player's spectrum.
+      expect(spec.filter((c) => r.s.board[c] === 'b')).toHaveLength(2);
+      to('d1');
+      const hit = cells.some((c) => nina.includes(c));
+      if (!hit) spared++;
+      expect(count(r, ME)).toBe(hit ? 1 : 2);
+      expect(count(r, 'd')).toBe(1);
+      expect(read(r)).toMatch(hit ? /Nina ti berie voliča/ : /Nina berie voliča Lucii[^]*Na tvojich voličov nedosiahne/);
+      to('t2');
+      expect(spec.filter((c) => r.s.board[c] && r.s.board[c] !== ME).length).toBeGreaterThanOrEqual(2);
+      to('d2');
+      expect(spec.filter((c) => r.s.board[c] === 'd').length).toBeLessThanOrEqual(1);
+      to('b4');
+      expect(count(r)).toBe(12);
+      to('t5');
+      expect(count(r)).toBe(14);
+      to('election');
+      expect(r.s.campaign).toBeFalsy();
+    }
+    expect([pairs.length, spared]).toEqual([105, 15]);
+  });
+
   it('never gets stuck when the player chooses freely within the steps', () => {
     for (let seed = 1; seed <= 60; seed++) {
       const rng = { rng: seed };
@@ -133,7 +170,7 @@ describe('tutorial script', () => {
         const spec = [4, 8, 9, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24];
         if (wanted.type === 'play' && wanted.cells) {
           const convince = CARD_BY_ID[wanted.cardId]!.effects[0]!.op === 'convince';
-          const free = st.cells?.(r.s) ?? spec.filter((c) => (convince ? r.s.board[c] && r.s.board[c] !== ME : !r.s.board[c]));
+          const free = spec.filter((c) => (convince ? r.s.board[c] && r.s.board[c] !== ME : !r.s.board[c]));
           return { ...wanted, cells: some(free, wanted.cells.length) };
         }
         if (wanted.type === 'vote') return { type: 'vote', yes: rand() < 0.5 };

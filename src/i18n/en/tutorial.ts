@@ -214,8 +214,10 @@ export const TUTORIAL_EN: Dict = {
     'The number is its value. A promise of value 3 gives you 2 voters, value 2 gives one and value 1 gives none.',
   'Vykladaj ich bez obáv: za nesplnený sľub nie je žiadny trest.': 'Do not hold back: there is no penalty for a promise you do not keep.',
   'Tvoj prvý ťah': 'Your first turn',
-  'Klikni na sľub a potom na 2 voľné políčka. Vyznačené sú tentoraz tie, kam dosiahne aj Nina. Uvidíš, čo to znamená.':
-    'Click the promise and then 2 empty spaces. This time the marked ones are those Nina can reach as well. You will see what that means.',
+  'Klikni na sľub a potom na 2 voľné políčka. Vyber si ktorékoľvek zo svojho spektra, všetky sú vyznačené.':
+    'Click the promise and then 2 empty spaces. Choose any of those in your spectrum, all of them are marked.',
+  'Na spoločných políčkach ti súperi môžu voličov neskôr zobrať. Ako sa to robí, uvidíš o chvíľu.':
+    'On shared spaces, opponents can take your voters later. You will soon see how.',
   'Zahraj {card} a umiestni 2 voličov.': 'Play {card} and place 2 voters.',
   'Prví voliči': 'First voters',
   'Na plániku máš 2 voličov, sľub leží pri tvojej strane a z balíčka ti pribudla nová karta.':
@@ -234,7 +236,12 @@ export const TUTORIAL_EN: Dict = {
     'This is an activity: Nina convinces your voter, and a figure of Nina’s party replaces yours.',
   'Môže to urobiť iba na políčku zo svojho spektra. Voliči tam, kam súperi nedosiahnu, sú v bezpečí.':
     'That works only on a space of Nina’s own spectrum. Voters that no opponent can reach are safe.',
-  'Vráť úder': 'Strike back',
+  'Nina berie voliča Lucii': 'Nina takes Lucia’s voter',
+  'Toto je aktivita: Nina presviedča Luciinho voliča a jeho figúrku nahrádza svojou.':
+    'This is an activity: Nina convinces Lucia’s voter, and a figure of Nina’s party replaces Lucia’s.',
+  'Môže to urobiť iba na políčku zo svojho spektra. Na tvojich voličov nedosiahne, preto sú pred ňou v bezpečí.':
+    'That works only on a space of Nina’s own spectrum. Nina cannot reach your voters, so they are safe here.',
+  'Teraz presviedčaš ty': 'Your turn to convince',
   'Presviedčať vieš aj ty. Oplatí sa brať silnejšiemu súperovi a na políčkach, z ktorých ti voliča ťažko vezmú späť.':
     'You can convince voters too. It pays to take them from a stronger opponent, on spaces where they are hard to take back.',
   'Počet voličov na plániku sa presviedčaním nemení.': 'Convincing does not change the number of voters on the board.',

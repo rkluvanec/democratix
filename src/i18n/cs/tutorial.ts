@@ -209,8 +209,10 @@ export const TUTORIAL_CS: Dict = {
     'Číslo je jeho hodnota. Slib s hodnotou 3 ti dá 2 voliče, s hodnotou 2 jednoho a s hodnotou 1 žádného.',
   'Vykladaj ich bez obáv: za nesplnený sľub nie je žiadny trest.': 'Vykládej je bez obav: za nesplněný slib není žádný trest.',
   'Tvoj prvý ťah': 'Tvůj první tah',
-  'Klikni na sľub a potom na 2 voľné políčka. Vyznačené sú tentoraz tie, kam dosiahne aj Nina. Uvidíš, čo to znamená.':
-    'Klikni na slib a potom na 2 volná políčka. Vyznačená jsou tentokrát ta, kam dosáhne i Nina. Uvidíš, co to znamená.',
+  'Klikni na sľub a potom na 2 voľné políčka. Vyber si ktorékoľvek zo svojho spektra, všetky sú vyznačené.':
+    'Klikni na slib a potom na 2 volná políčka. Vyber si kterákoli ze svého spektra, všechna jsou vyznačená.',
+  'Na spoločných políčkach ti súperi môžu voličov neskôr zobrať. Ako sa to robí, uvidíš o chvíľu.':
+    'Na společných políčkách ti soupeři můžou voliče později vzít. Jak se to dělá, uvidíš za chvíli.',
   'Zahraj {card} a umiestni 2 voličov.': 'Zahraj {card} a umísti 2 voliče.',
   'Prví voliči': 'První voliči',
   'Na plániku máš 2 voličov, sľub leží pri tvojej strane a z balíčka ti pribudla nová karta.':
@@ -229,7 +231,12 @@ export const TUTORIAL_CS: Dict = {
     'Toto je aktivita: Nina přesvědčuje tvého voliče a jeho figurku nahrazuje svou.',
   'Môže to urobiť iba na políčku zo svojho spektra. Voliči tam, kam súperi nedosiahnu, sú v bezpečí.':
     'Může to udělat jen na políčku ze svého spektra. Voliči tam, kam soupeři nedosáhnou, jsou v bezpečí.',
-  'Vráť úder': 'Vrať úder',
+  'Nina berie voliča Lucii': 'Nina bere voliče Lucii',
+  'Toto je aktivita: Nina presviedča Luciinho voliča a jeho figúrku nahrádza svojou.':
+    'Toto je aktivita: Nina přesvědčuje Luciina voliče a jeho figurku nahrazuje svou.',
+  'Môže to urobiť iba na políčku zo svojho spektra. Na tvojich voličov nedosiahne, preto sú pred ňou v bezpečí.':
+    'Může to udělat jen na políčku ze svého spektra. Na tvoje voliče nedosáhne, proto jsou před ní v bezpečí.',
+  'Teraz presviedčaš ty': 'Teď přesvědčuješ ty',
   'Presviedčať vieš aj ty. Oplatí sa brať silnejšiemu súperovi a na políčkach, z ktorých ti voliča ťažko vezmú späť.':
     'Přesvědčovat umíš i ty. Vyplatí se brát silnějšímu soupeři a na políčkách, ze kterých ti voliče těžko vezmou zpět.',
   'Počet voličov na plániku sa presviedčaním nemení.': 'Počet voličů na plánku se přesvědčováním nemění.',

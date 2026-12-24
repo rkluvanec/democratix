@@ -124,6 +124,7 @@ export const GAME_DE: Dict = {
   'Priebeh hry': 'Spielverlauf',
   'Chat a priebeh hry': 'Chat und Spielverlauf',
   'Počas hlasovania sa nediskutuje': 'Während der Abstimmung wird nicht diskutiert',
+  'Hlasuje sa…': 'Abstimmung…',
   DIVÁK: 'ZUSCHAUEN',
   OPAČNE: 'UMGEKEHRT',
   'Hráči a tvoja strana': 'Mitspielende und deine Partei',

@@ -122,6 +122,7 @@ export const GAME_EN: Dict = {
   'Priebeh hry': 'Game log',
   'Chat a priebeh hry': 'Chat and game log',
   'Počas hlasovania sa nediskutuje': 'No talking during the vote',
+  'Hlasuje sa…': 'Voting…',
   DIVÁK: 'SPECTATOR',
   OPAČNE: 'REVERSED',
   'Hráči a tvoja strana': 'Players and your party',

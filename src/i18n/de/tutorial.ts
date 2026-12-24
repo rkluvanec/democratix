@@ -219,8 +219,10 @@ export const TUTORIAL_DE: Dict = {
     'Die Zahl ist sein Wert. Ein Versprechen mit Wert 3 bringt dir 2 Wähler, mit Wert 2 einen und mit Wert 1 keinen.',
   'Vykladaj ich bez obáv: za nesplnený sľub nie je žiadny trest.': 'Leg sie ruhig aus: Für ein nicht erfülltes Versprechen gibt es keine Strafe.',
   'Tvoj prvý ťah': 'Dein erster Zug',
-  'Klikni na sľub a potom na 2 voľné políčka. Vyznačené sú tentoraz tie, kam dosiahne aj Nina. Uvidíš, čo to znamená.':
-    'Klicke auf das Versprechen und dann auf 2 freie Felder. Diesmal sind die markiert, die auch Nina erreicht. Du wirst sehen, was das bedeutet.',
+  'Klikni na sľub a potom na 2 voľné políčka. Vyber si ktorékoľvek zo svojho spektra, všetky sú vyznačené.':
+    'Klicke auf das Versprechen und dann auf 2 freie Felder. Wähle beliebige Felder deines Spektrums, alle sind markiert.',
+  'Na spoločných políčkach ti súperi môžu voličov neskôr zobrať. Ako sa to robí, uvidíš o chvíľu.':
+    'Auf gemeinsamen Feldern können dir Gegner später Wähler abnehmen. Wie das geht, siehst du gleich.',
   'Zahraj {card} a umiestni 2 voličov.': 'Spiele {card} und setze 2 Wähler ein.',
   'Prví voliči': 'Die ersten Wähler',
   'Na plániku máš 2 voličov, sľub leží pri tvojej strane a z balíčka ti pribudla nová karta.':
@@ -240,7 +242,12 @@ export const TUTORIAL_DE: Dict = {
     'Das ist eine Aktivität: Nina überzeugt deinen Wähler und ersetzt deine Figur durch eine eigene.',
   'Môže to urobiť iba na políčku zo svojho spektra. Voliči tam, kam súperi nedosiahnu, sú v bezpečí.':
     'Das geht nur auf Feldern des eigenen Spektrums. Wähler, die kein Gegner erreicht, sind sicher.',
-  'Vráť úder': 'Schlag zurück',
+  'Nina berie voliča Lucii': 'Nina nimmt Lucia einen Wähler ab',
+  'Toto je aktivita: Nina presviedča Luciinho voliča a jeho figúrku nahrádza svojou.':
+    'Das ist eine Aktivität: Nina überzeugt Lucias Wähler und ersetzt dessen Figur durch eine eigene.',
+  'Môže to urobiť iba na políčku zo svojho spektra. Na tvojich voličov nedosiahne, preto sú pred ňou v bezpečí.':
+    'Das geht nur auf Feldern des eigenen Spektrums. Deine Wähler erreicht Nina nicht, sie sind hier sicher.',
+  'Teraz presviedčaš ty': 'Jetzt überzeugst du',
   'Presviedčať vieš aj ty. Oplatí sa brať silnejšiemu súperovi a na políčkach, z ktorých ti voliča ťažko vezmú späť.':
     'Überzeugen kannst du auch. Es lohnt sich bei stärkeren Gegnern und auf Feldern, die sie sich nur schwer zurückholen.',
   'Počet voličov na plániku sa presviedčaním nemení.': 'Die Zahl der Wähler auf dem Spielplan ändert sich dadurch nicht.',
