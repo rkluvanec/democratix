@@ -180,19 +180,20 @@ describe('AI players', () => {
         expect(r.instructions).toContain(how);
         expect(r.instructions).toContain(term);
         expect(r.instructions).toMatch(/umiernení = \p{L}+\.$/u);
-        expect(r.input).toMatch(/“[\p{Lu}\d][^”]+” – (sľub hodnoty|aktivita)/u);
+        // Only the campaign shows the hand; a short campaign can be over before the last prompt.
+        if (r.input.includes('Fáza: Predvolebná kampaň')) expect(r.input).toMatch(/“[\p{Lu}\d][^”]+” – (sľub hodnoty|aktivita)/u);
         expect(r.input).not.toMatch(/„|strana (Konzervatívn|Progresívn|Umiernen|Stred)/);
       }
     }
     for (const r of (await prompts({ malformed: true })).log) {
       expect(r.instructions).toContain('Píš po slovensky');
-      expect(r.input).toMatch(/„[^“]+“ – (sľub hodnoty|aktivita)/);
+      if (r.input.includes('Fáza: Predvolebná kampaň')) expect(r.input).toMatch(/„[^“]+“ – (sľub hodnoty|aktivita)/);
     }
   });
 
   it('knows its own name and gender', () => {
-    expect(identity('Lucia Adlerová', 'en')).toBe(
-      'Voláš sa Lucy Adler. Hráči s iným jazykom ťa vidia ako Lucia Adlerová, Lucie Adlerová, Lucia Adler; aj vtedy hovoria s tebou. Si žena: ak jazyk rozlišuje rod, píš o sebe vždy v ženskom rode.',
+    expect(identity('Lucia Malinová', 'en')).toBe(
+      'Voláš sa Lucy Malina. Hráči s iným jazykom ťa vidia ako Lucia Malinová, Lucie Malinová, Lucia Malina; aj vtedy hovoria s tebou. Si žena: ak jazyk rozlišuje rod, píš o sebe vždy v ženskom rode.',
     );
     expect(identity('Adam Vogel', 'cs')).toBe('Voláš sa Adam Vogel. Si muž: ak jazyk rozlišuje rod, píš o sebe vždy v mužskom rode.');
     expect(identity('Jakub Straka', 'sk')).toBe('Voláš sa Jakub Straka.'); // a game from before the list of people

@@ -84,9 +84,9 @@ export type Choice = 'coalition' | 'opposition' | 'end';
 
 export const PLAYERS = [
   { id: ME, name: 'Tvoja strana', econ: 'individualisti', social: 'humanisti' },
-  { id: LUCIA, name: 'Lucia Adlerová', econ: 'kapitalisti', social: 'umierneni' },
+  { id: LUCIA, name: 'Lucia Malinová', econ: 'kapitalisti', social: 'umierneni' },
   { id: STEFAN, name: 'Štefan Hofman', econ: 'centristi', social: 'teokrati' },
-  { id: NINA, name: 'Nina Kellerová', econ: 'kolektivisti', social: 'futuristi' },
+  { id: NINA, name: 'Nina Corvinová', econ: 'kolektivisti', social: 'futuristi' },
 ] as const;
 
 /** First cards of each deck: the opening hand (4) and then the order of drawing. The rest follows in any order. */
