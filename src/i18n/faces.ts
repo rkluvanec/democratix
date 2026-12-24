@@ -2,6 +2,8 @@
 // Slovak cards are the original pictures; only a misprint on one of them is composed the same way.
 
 import type { Dir } from '@/engine/orientations';
+import { FACES_CS } from './faces.cs';
+import { FACES_DE } from './faces.de';
 import { FACES_EN } from './faces.en';
 import type { Lang } from './text';
 
@@ -28,11 +30,13 @@ export interface FaceTexts {
     dirs: Record<Dir, string>;
     axes: Record<Side, string>;
   };
+  /** Opening and closing quotation mark. */
+  quotes: string;
   /** By the party's combination of directions. */
   people: Record<string, { name: string; post: string; quote: string }>;
 }
 
-export const FACES: Partial<Record<Lang, FaceTexts>> = { en: FACES_EN };
+export const FACES: Partial<Record<Lang, FaceTexts>> = { cs: FACES_CS, en: FACES_EN, de: FACES_DE };
 
 /** Slovak cards with a misprint in the picture ("PŔACE"), composed from the right text. */
 export const SK_FIXED: Partial<FaceTexts> = { titles: { 'kolektivisti-1': 'Oslavy sviatku|práce' }, activity: 'Aktivita', promise: 'Sľub' };

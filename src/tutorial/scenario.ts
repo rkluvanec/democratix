@@ -16,12 +16,12 @@ const LUCIA = 'b';
 const STEFAN = 'c';
 const NINA = 'd';
 const RIVALS = [LUCIA, STEFAN, NINA];
-/** Possessive forms of the rivals' names: nominative, genitive (poslanca, sľubu), locative (sľube). */
-const OF: Record<string, [string, string, string]> = {
-  [ME]: ['tvoj', 'tvojho', 'tvojom'],
-  [LUCIA]: ['Luciin', 'Luciinho', 'Luciinom'],
-  [STEFAN]: ['Štefanov', 'Štefanovho', 'Štefanovom'],
-  [NINA]: ['Ninin', 'Nininho', 'Nininom'],
+/** Whose promise (nominative) and whose MP (accusative); of the rivals' promises also the genitive. */
+const OF: Record<string, [string, string]> = {
+  [ME]: ['tvoj', 'tvojho'],
+  [LUCIA]: ['Luciin', 'Luciinho'],
+  [STEFAN]: ['Štefanov', 'Štefanovho'],
+  [NINA]: ['Ninin', 'Nininho'],
 };
 
 export const CHAPTERS = ['Strany', 'Kampaň', 'Voľby a body', 'Koalícia', 'Vláda: koalícia', 'Vláda: opozícia', 'Dohraj hru'] as const;
@@ -72,9 +72,8 @@ export interface Step {
   allow?: (a: Action, s: GameState) => true | Text;
   done?: (s: GameState) => boolean;
   auto?: (s: GameState) => Action;
-  /** Only this card and these cells can be clicked. */
+  /** Only this card can be played. */
   card?: string;
-  cells?: (s: GameState) => number[];
   choices?: { label: string; pick: Choice }[];
 }
 export type Choice = 'coalition' | 'opposition' | 'end';
@@ -202,7 +201,7 @@ function staffed(s: GameState, cardId: string): Msg {
   return msg(n >= value(cardId) ? '({n} z {value}, pripravený)' : '({n} z {value})', { n, value: value(cardId) });
 }
 /** "Luciin", "Luciinho"… (see OF) */
-const of = (id: string, form: 0 | 1 | 2) => msg(OF[id]![form]);
+const of = (id: string, form: 0 | 1) => msg(OF[id]![form]);
 
 const offerText = (owner: string, cardId: string) => msg('ponúka poslanca na {whose} sľub {card}.', { whose: of(owner, 0), card: cardName(cardId) });
 /** Has this rival already offered help this year? */
@@ -246,11 +245,13 @@ function explain(s: GameState, by: string, a: Action, after: GameState): Text | 
       const removed =
         owner === a.target
           ? msg('odstraňuje {whose} poslanca zo sľubu {card}.', { whose: of(a.target, 1), card: cardName(a.cardId) })
-          : msg(owner === STEFAN ? 'odstraňuje {whose} poslanca zo {owner} sľubu {card}.' : 'odstraňuje {whose} poslanca z {owner} sľubu {card}.', {
-              whose: of(a.target, 1),
-              owner: of(owner, 1),
-              card: cardName(a.cardId),
-            });
+          : owner === ME
+            ? msg('odstraňuje {whose} poslanca z tvojho sľubu {card}.', { whose: of(a.target, 1), card: cardName(a.cardId) })
+            : msg(owner === STEFAN ? 'odstraňuje {whose} poslanca zo {owner} sľubu {card}.' : 'odstraňuje {whose} poslanca z {owner} sľubu {card}.', {
+                whose: of(a.target, 1),
+                owner: of(owner, 1),
+                card: cardName(a.cardId),
+              });
       return blocked ? msg('{a} {b}', { a: removed, b: msg('Bol pripravený, ale tento rok sa o ňom hlasovať nebude.') }) : removed;
     }
     case 'skipCriticize':
@@ -435,7 +436,7 @@ const doIt = (chapter: number, id: string, title: Says, body: SaysAll, task: Say
   task: text(task),
 });
 
-/** The player must play this card; cells and targets may be limited too. */
+/** The player must play this card, sometimes against a given rival; the cells are always a free choice. */
 function playCard(cardId: string, auto: (s: GameState) => { cells?: number[]; target?: string }, target?: string): Doing {
   return {
     card: cardId,
@@ -451,6 +452,8 @@ function playCard(cardId: string, auto: (s: GameState) => { cells?: number[]; ta
 }
 
 const overlap = (s: GameState) => freeOf(s, ME).filter((c) => spec(s, NINA).includes(c));
+/** In the first round: did Nina take one of the player's two voters? */
+const lostVoter = (s: GameState) => s.board.filter((id) => id === ME).length < 2;
 const rivalsInMine = (s: GameState) => spec(s, ME).filter((c) => s.board[c] !== null && s.board[c] !== ME);
 const inYear = (s: GameState, y: number, step: string) => s.phase === 'government' && s.gov!.year === y && s.gov!.step === step;
 const slot = (id: string) => `[data-slot="${id}"]`;
@@ -541,11 +544,9 @@ export const STEPS: Step[] = [
     'Vykladaj ich bez obáv: za nesplnený sľub nie je žiadny trest.',
   ], { target: `.hand [data-card="${TAX}"]` }),
   doIt(1, 't1', 'Tvoj prvý ťah', [
-    'Klikni na sľub a potom na 2 voľné políčka. Vyznačené sú tentoraz tie, kam dosiahne aj Nina. Uvidíš, čo to znamená.',
-  ], msg('Zahraj {card} a umiestni 2 voličov.', { card: cardName(TAX) }), {
-    ...playCard(TAX, (s) => ({ cells: overlap(s).slice(0, 2) })),
-    cells: overlap,
-  }),
+    'Klikni na sľub a potom na 2 voľné políčka. Vyber si ktorékoľvek zo svojho spektra, všetky sú vyznačené.',
+    'Na spoločných políčkach ti súperi môžu voličov neskôr zobrať. Ako sa to robí, uvidíš o chvíľu.',
+  ], msg('Zahraj {card} a umiestni 2 voličov.', { card: cardName(TAX) }), playCard(TAX, (s) => ({ cells: overlap(s).slice(0, 2) }))),
   read(1, 't1-after', 'Prví voliči', [
     'Na plániku máš 2 voličov, sľub leží pri tvojej strane a z balíčka ti pribudla nová karta.',
     'Teraz idú súperi. Hrá sa po poradí v zozname strán.',
@@ -553,7 +554,7 @@ export const STEPS: Step[] = [
   read(1, 'b1', 'Lucia hrá sľub', [
     'Kartu, ktorú zahrá súper, vždy uvidíš zväčšenú. Lucia vykladá veľký sľub a získava 2 voličov.',
     'Umiestňuje ich na pravú stranu plánika, kde sa vaše spektrá prekrývajú.',
-  ], { who: LUCIA, spot: true, enter: [play(LUCIA, INSURANCE, (s) => ({ cells: spots(s, LUCIA, 2, [cell(3, 4), cell(2, 4), cell(4, 4), cell(3, 3)]) }))] }),
+  ], { who: LUCIA, spot: true, enter: [play(LUCIA, INSURANCE, (s) => ({ cells: spots(s, LUCIA, 2, [cell(4, 4), cell(3, 4), cell(2, 4), cell(3, 3)]) }))] }),
   read(1, 'c1', 'Štefan hrá sľub', [
     'Aj Štefan začína sľubom s hodnotou 3 a získava 2 voličov. Na začiatku kampane je to najrýchlejšia cesta k voličom.',
     'Všetky ťahy si môžeš znova prečítať v časti Priebeh hry.',
@@ -562,15 +563,27 @@ export const STEPS: Step[] = [
     spot: true,
     enter: [play(STEFAN, 'centristi-6', (s) => ({ cells: spots(s, STEFAN, 2, [cell(1, 4), cell(1, 3), cell(2, 3), cell(0, 4)]) }))],
   }),
-  read(1, 'd1', 'Nina ti berie voliča', [
-    'Toto je aktivita: Nina presviedča tvojho voliča a jeho figúrku nahrádza svojou.',
-    'Môže to urobiť iba na políčku zo svojho spektra. Voliči tam, kam súperi nedosiahnu, sú v bezpečí.',
-  ], {
+  // The player's first voters may stand anywhere; when Nina cannot reach them, Lucia's voter in the corner is taken instead.
+  read(1, 'd1', (s) => (lostVoter(s) ? 'Nina ti berie voliča' : 'Nina berie voliča Lucii'), (s) =>
+    lostVoter(s)
+      ? [
+          'Toto je aktivita: Nina presviedča tvojho voliča a jeho figúrku nahrádza svojou.',
+          'Môže to urobiť iba na políčku zo svojho spektra. Voliči tam, kam súperi nedosiahnu, sú v bezpečí.',
+        ]
+      : [
+          'Toto je aktivita: Nina presviedča Luciinho voliča a jeho figúrku nahrádza svojou.',
+          'Môže to urobiť iba na políčku zo svojho spektra. Na tvojich voličov nedosiahne, preto sú pred ňou v bezpečí.',
+        ], {
     who: NINA,
     spot: true,
-    enter: [play(NINA, 'kolektivisti-1', (s) => ({ cells: spec(s, NINA).filter((c) => s.board[c] === ME).slice(0, 1) }))],
+    enter: [
+      play(NINA, 'kolektivisti-1', (s) => {
+        const reach = (id: string) => spec(s, NINA).filter((c) => s.board[c] === id);
+        return { cells: [...reach(ME), ...reach(LUCIA)].slice(0, 1) };
+      }),
+    ],
   }),
-  doIt(1, 't2', 'Vráť úder', [
+  doIt(1, 't2', 'Teraz presviedčaš ty', [
     'Presviedčať vieš aj ty. Oplatí sa brať silnejšiemu súperovi a na políčkach, z ktorých ti voliča ťažko vezmú späť.',
     'Počet voličov na plániku sa presviedčaním nemení.',
   ], msg('Zahraj {card} a vyber 2 cudzích voličov.', { card: cardName('individualisti-2') }), playCard('individualisti-2', (s) => ({ cells: rivalsInMine(s).slice(0, 2) }))),

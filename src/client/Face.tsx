@@ -126,10 +126,12 @@ function Title({ kind, title }: { kind: 'activity' | 'promise'; title: string })
 
 function PlayingCard({ c, f, t }: { c: CardDef; f: Pick<FaceTexts, 'titles' | 'activity' | 'promise'>; t: T }) {
   const light = LIGHT.has(c.deck);
+  const label = c.kind === 'promise' ? f.promise : f.activity;
+  const pill = { weight: 700, color: light ? '#000' : '#fff', caps: true };
   return (
     <>
       <Title kind={c.kind} title={f.titles[c.id] ?? t(c.name)} />
-      <Lines lines={[c.kind === 'promise' ? f.promise : f.activity]} x={249.5} y={877.5} size={53} weight={700} color={light ? '#000' : '#fff'} caps />
+      {label.length > 9 ? <Lines lines={[label]} x={249.5} y={873.5} size={42} {...pill} /> : <Lines lines={[label]} x={249.5} y={877.5} size={53} {...pill} />}
       <Block x={447} y={1079.7} width={850} height={340} size={61.4} gap={13.4} color={light ? '#000' : '#fff'}>
         {tie(t(c.text))
           .split(/(?<=\.)\s+/)
@@ -155,7 +157,7 @@ function PartyCard({ id, t }: { id: OrientationId; t: T }) {
   const color = LIGHT.has(id) ? '#000' : '#fff';
   return (
     <>
-      <Lines lines={[t(o.name)]} x={447} y={1003.4} size={92} weight={900} color={color} shadow caps />
+      <Lines lines={[t(o.name)]} x={447} y={1003.4} size={t(o.name).length > 14 ? 84 : 92} weight={900} color={color} shadow caps />
       <Lines lines={[t(AXIS[o.dir])]} x={447} y={1071} size={34.75} weight={300} color={color} />
       <Block x={447} y={1181} width={872} height={150} size={37.25} weight={500} italic color={color}>
         <span>{t(o.motto)}</span>
@@ -232,7 +234,9 @@ function GoalCard({ combo, f, t }: { combo: string; f: FaceTexts; t: T }) {
         <span style={{ fontSize: u(54), fontWeight: 700, lineHeight: 1.2 }}>{who.name}</span>
         <span style={{ fontSize: who.post.length > 36 ? u(33) : u(43), lineHeight: 1.35 }}>{who.post}</span>
         <span className="ft-i" style={{ marginTop: u(6) }}>
-          “{who.quote}”
+          {f.quotes[0]}
+          {who.quote}
+          {f.quotes[1]}
         </span>
       </Block>
     </>

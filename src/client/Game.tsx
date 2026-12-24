@@ -158,7 +158,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
       chat={chat}
       players={g.players}
       send={sendChat}
-      disabled={g.phase === 'government' && g.gov?.step === 'voting' ? t('Počas hlasovania sa nediskutuje') : undefined}
+      disabled={g.phase === 'government' && g.gov?.step === 'voting' ? t('Hlasuje sa…') : undefined}
     />
   );
   const main = (
@@ -972,7 +972,7 @@ function Campaign({
       else setPrm({ cells: next });
     };
   } else if (cellsMode && me && effect) {
-    pickable = new Set(cellPool(g, me, effect).filter((c) => !guide?.cells || guide.cells.includes(c)));
+    pickable = new Set(cellPool(g, me, effect));
     selected = inputs.cells;
     onCell = (i) => {
       if (busy) return;

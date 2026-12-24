@@ -16,9 +16,8 @@ export interface Guide {
   acting: boolean;
   /** Show the game's decision dialogs. */
   dialogs: boolean;
-  /** Only this card can be played, only to these cells. */
+  /** Only this card can be played. */
   card?: string;
-  cells?: number[];
   /** Rival's play kept on the table. */
   spot: LastPlay | null;
 }

@@ -2,12 +2,12 @@
 // so code reads naturally and a missing translation falls back to Slovak (i18n.test.ts finds those).
 // A text travels as data (log entries, errors, tutorial steps) and is put into words on the reader's side.
 
-export type Lang = 'sk' | 'en';
+export type Lang = 'sk' | 'cs' | 'en' | 'de';
 /** Cookie with the player's choice. */
 export const LANG_COOKIE = 'dx_lang';
-export const LANGS: Lang[] = ['sk', 'en'];
-export const LANG_NAME: Record<Lang, string> = { sk: 'Slovenčina', en: 'English' };
-export const isLang = (x: unknown): x is Lang => x === 'sk' || x === 'en';
+export const LANGS: Lang[] = ['sk', 'cs', 'en', 'de'];
+export const LANG_NAME: Record<Lang, string> = { sk: 'Slovenčina', cs: 'Čeština', en: 'English', de: 'Deutsch' };
+export const isLang = (x: unknown): x is Lang => LANGS.includes(x as Lang);
 
 /**
  * A text with values: `{name}` is replaced by the value, `{n|bod|body|bodov}` by the plural form for the number `n`.
@@ -34,9 +34,10 @@ export type Dict = Record<string, string>;
 export const msg = (k: string, p?: Params): Msg => (p ? { k, p } : { k });
 export const list = (values: Value[], sep = ', '): List => ({ list: values, sep });
 
-/** Slovak: 1 poslanec, 2–4 poslanci, 0 and 5+ poslancov (with two forms the second one is for all but 1). English: 1 and the rest. */
+/** Slovak and Czech: 1 poslanec, 2–4 poslanci, 0 and 5+ poslancov (with two forms the second one is for all but 1). English and German: 1 and the rest. */
 export function pluralForm(lang: Lang, n: number, forms: string[]): string {
-  const i = Math.abs(n) === 1 ? 0 : lang === 'sk' && !(Math.abs(n) >= 2 && Math.abs(n) <= 4) ? 2 : 1;
+  const many = Math.abs(n);
+  const i = many === 1 ? 0 : (lang === 'sk' || lang === 'cs') && !(many >= 2 && many <= 4) ? 2 : 1;
   return forms[Math.min(i, forms.length - 1)]!;
 }
 

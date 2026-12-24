@@ -106,7 +106,7 @@ export function Tutorial() {
   const place = free ? 'free' : step.id;
   const fold = phone && !turn && (folded?.at === place ? folded.yes : free && !ended && s.gov?.step !== 'result');
 
-  const spot = !free && step.spot && !running ? (s.campaign?.plays?.at(-1) ?? null) : null;
+  const spot = !free && step.spot && !running ? (g.campaign?.plays?.at(-1) ?? null) : null;
   const text = turn ? { title: turn.title, lines: turn.lines, body: turn.lines.length ? [] : [t('Sleduj zvýraznený riadok.')] } : free ? { ...hint(s), lines: [] } : textOf(run);
   const title = tie(t(text.title));
   const task = free ? undefined : step.task?.(s);
@@ -250,7 +250,6 @@ export function Tutorial() {
     acting,
     dialogs: free ? !turn : !running && !!step.dialogs,
     card: free ? undefined : step.card,
-    cells: free ? undefined : step.cells?.(s),
     spot: phone ? null : spot,
   };
 

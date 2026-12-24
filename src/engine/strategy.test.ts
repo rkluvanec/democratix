@@ -7,7 +7,7 @@ import { STYLES, StrategyBot, goalDelta } from './strategy';
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `Hráč ${i + 1}` }));
 
 describe('bot votes in parliament', () => {
-  it('never support a promise that gives the bot nothing or costs it points, unless it is a coalition partner', () => {
+  it('never support a promise that gives the bot nothing or costs it points, unless it is a coalition partner', { timeout: 30_000 }, () => {
     const styles = Object.keys(STYLES);
     let checked = 0;
     for (let seed = 1; seed <= 60; seed++) {

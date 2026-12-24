@@ -52,13 +52,16 @@ export function useT(): T {
   return useMemo(() => translator(lang), [lang]);
 }
 
+/** Czech goes by the country: "CS" says little to players. */
+const LANG_SHORT: Record<Lang, string> = { sk: 'SK', cs: 'CZ', en: 'EN', de: 'DE' };
+
 export function LangSwitch({ className }: { className?: string }) {
   const { lang, setLang } = useLang();
   return (
     <span className={`lang-switch${className ? ` ${className}` : ''}`} role="group" aria-label="Jazyk / Language">
       {LANGS.map((l) => (
         <button key={l} type="button" lang={l} title={LANG_NAME[l]} aria-label={LANG_NAME[l]} aria-pressed={l === lang} onClick={() => setLang(l)}>
-          {l.toUpperCase()}
+          {LANG_SHORT[l]}
         </button>
       ))}
     </span>
