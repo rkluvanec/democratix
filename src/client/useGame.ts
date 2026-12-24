@@ -1,14 +1,27 @@
 'use client';
 
 import { createClient } from '@supabase/supabase-js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { rename } from '@/i18n/people';
 import type { Text } from '@/i18n/text';
 import { api, errorText, loadSession, type ClientView, type Session } from './api';
 import type { Action } from '@/engine/engine';
+import { useT, type T } from './lang';
 
 const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPA_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const supabase = SUPA_URL && SUPA_ANON ? createClient(SUPA_URL, SUPA_ANON) : null;
+
+/** AI players are called in the player's language; names and messages that people wrote stay as they are. */
+function withLocalNames(view: ClientView, t: T): ClientView {
+  const names = new Map(view.lobby.players.filter((p) => p.bot).map((p) => [p.name, t(p.name)]));
+  return {
+    ...view,
+    lobby: rename(view.lobby, names),
+    game: rename(view.game, names),
+    chat: view.chat.map((m) => (m.bot ? { ...m, name: t(m.name) } : m)),
+  };
+}
 
 export function useGame(code: string) {
   const [session, setSession] = useState<Session | null>(null);
@@ -117,5 +130,8 @@ export function useGame(code: string) {
     [refresh],
   );
 
-  return { session, setSession: setNewSession, view, error, setError, act, sendChat, backToLobby, refresh, clockOffset };
+  const t = useT();
+  const shown = useMemo(() => view && withLocalNames(view, t), [view, t]);
+
+  return { session, setSession: setNewSession, view: shown, error, setError, act, sendChat, backToLobby, refresh, clockOffset };
 }

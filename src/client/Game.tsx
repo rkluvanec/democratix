@@ -541,14 +541,15 @@ function mergeLog(log: LogEntry[], plays: LastPlay[], players: PublicPlayer[]): 
   for (let i = log.length - 1; i >= 0; i--) {
     const l = log[i]!;
     const same = byAt.get(l.at);
+    const said = sk(l.text ?? l.msg);
     if (same) {
-      const lp = [...same].reverse().find((x) => !used.has(x.id) && title(x) === l.msg);
+      const lp = [...same].reverse().find((x) => !used.has(x.id) && title(x) === said);
       if (lp) {
         used.add(lp.id);
         out.push({ key: `p${lp.id}`, play: lp });
         continue;
       }
-      if (same.some((x) => x.result.some((r) => sk(r) === l.msg))) continue;
+      if (same.some((x) => x.result.some((r) => sk(r) === said))) continue;
     }
     out.push({ key: `l${i}`, text: l.text ?? l.msg });
   }

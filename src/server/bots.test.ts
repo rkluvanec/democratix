@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrategyBot, STYLES } from '@/engine/strategy';
-import { runBots } from './bots';
-import { act, addBot, backToLobby, createLobby, getView, postChat, removeBot, startGame } from './games';
+import { fullName, personOf } from '@/i18n/people';
+import type { Lang } from '@/i18n/text';
+import { identity, runBots } from './bots';
+import { act, addBot, backToLobby, createLobby, getView, joinLobby, postChat, removeBot, startGame } from './games';
 import type { LlmCall, LlmRequest } from './llm';
 import { load } from './rows';
 
@@ -160,14 +162,21 @@ describe('AI players', () => {
         vi.setSystemTime(((await load(host.code)).state!.deadline ?? Date.now()) + 1);
       }
       expect(log.length).toBeGreaterThan(3);
-      return log;
+      const names = (await load(host.code)).lobby.players.slice(1).map((p) => p.name);
+      return { log, names };
     };
     for (const [lang, how, term] of [
       ['cs', 'Píš po česky', 'poslanecké grémium = poslanecké grémium, Konštruktívna kritika = Konstruktivní kritika'],
       ['en', 'Píš po anglicky', "poslanecké grémium = leaders' meeting, Konštruktívna kritika = Constructive criticism"],
       ['de', 'Píš po nemecky', 'poslanecké grémium = Ältestenrat, Konštruktívna kritika = Konstruktive Kritik'],
     ]) {
-      for (const r of await prompts(lang)) {
+      const { log, names } = await prompts(lang);
+      const local = names.map((n) => fullName(personOf(n)!, lang as Lang));
+      for (const r of log) {
+        // The bots know each other by the names that the room sees.
+        for (const n of local) expect(r.input).toContain(n);
+        for (const n of names) if (!local.includes(n)) expect(r.input).not.toContain(n);
+        expect(local.some((n) => r.instructions.includes(`Voláš sa ${n}.`))).toBe(true);
         expect(r.instructions).toContain(how);
         expect(r.instructions).toContain(term);
         expect(r.instructions).toMatch(/umiernení = \p{L}+\.$/u);
@@ -175,10 +184,26 @@ describe('AI players', () => {
         expect(r.input).not.toMatch(/„|strana (Konzervatívn|Progresívn|Umiernen|Stred)/);
       }
     }
-    for (const r of await prompts({ malformed: true })) {
+    for (const r of (await prompts({ malformed: true })).log) {
       expect(r.instructions).toContain('Píš po slovensky');
       expect(r.input).toMatch(/„[^“]+“ – (sľub hodnoty|aktivita)/);
     }
+  });
+
+  it('knows its own name and gender', () => {
+    expect(identity('Lucia Adlerová', 'en')).toBe(
+      'Voláš sa Lucy Adler. Hráči s iným jazykom ťa vidia ako Lucia Adlerová, Lucie Adlerová, Lucia Adler; aj vtedy hovoria s tebou. Si žena: ak jazyk rozlišuje rod, píš o sebe vždy v ženskom rode.',
+    );
+    expect(identity('Adam Vogel', 'cs')).toBe('Voláš sa Adam Vogel. Si muž: ak jazyk rozlišuje rod, píš o sebe vždy v mužskom rode.');
+    expect(identity('Jakub Straka', 'sk')).toBe('Voláš sa Jakub Straka.'); // a game from before the list of people
+  });
+
+  it('lets nobody join under the name of a bot in any language', async () => {
+    const host = await createLobby('Roman');
+    await addBot(host.code, host.playerId, host.token, 'easy');
+    const p = personOf((await load(host.code)).lobby.players[1]!.name)!;
+    for (const lang of ['sk', 'cs', 'en', 'de'] as const) await expect(joinLobby(host.code, fullName(p, lang).toUpperCase())).rejects.toThrow('už niekto má');
+    await joinLobby(host.code, `${p.first.sk} Iná`);
   });
 
   it('blocks chat during voting', async () => {

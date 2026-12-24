@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action } from '@/engine/engine';
-import { viewFor, type PlayerView } from '@/engine/view';
+import { viewFor } from '@/engine/view';
 import {
   CHAPTERS,
   ME,
@@ -29,6 +29,7 @@ import {
   type Figure as StepFigure,
   type Run,
 } from '@/tutorial/scenario';
+import { rename } from '@/i18n/people';
 import type { Text } from '@/i18n/text';
 import { errorText, type BotLevel } from './api';
 import { Game } from './Game';
@@ -93,11 +94,8 @@ export function Tutorial() {
     });
   }, []);
 
-  // The name of the player's party is in the model game itself (players and log); here it changes to the player's language.
-  const g = useMemo(() => {
-    const own = PLAYERS[0].name;
-    return t(own) === own ? viewFor(s, ME) : (JSON.parse(JSON.stringify(viewFor(s, ME)).replaceAll(own, t(own))) as PlayerView);
-  }, [s, t]);
+  // Names of the parties are in the model game itself (players and log); here they change to the player's language.
+  const g = useMemo(() => rename(viewFor(s, ME), new Map(PLAYERS.map(({ name }) => [name, t(name)]))), [s, t]);
   const probe = useProbe(ended ? undefined : free ? turn?.target : step.target, run);
   const coach = useRef<HTMLElement>(null);
   const overlay = phone && !free && !step.phone && (s.phase === 'campaign' || s.gov?.step === 'committees');
