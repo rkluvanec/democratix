@@ -6,6 +6,6 @@ export async function POST(req: Request) {
   const b = await body(req);
   return handle(async () => {
     await rateLimit(req, 'create');
-    return createLobby(b.name);
+    return createLobby(b.name, b.lang);
   });
 }

@@ -6,11 +6,13 @@ import { CARD_BY_ID, TARGET_RULE, type CardDef, type Effect, type EffectOp } fro
 import type { Action, PlayParams } from '@/engine/engine';
 import { ORIENTATIONS, comboName, spectrum } from '@/engine/orientations';
 import type { LastPlay, LogEntry, VoteOutcome } from '@/engine/state';
-import { plural, poslanci } from '@/engine/text';
 import type { PlayerView, PublicPlayer } from '@/engine/view';
+import { list, msg, sk, type Text } from '@/i18n/text';
 import { BOT_LEVEL_NAME, type BotLevel, type ChatMessage } from './api';
 import { BotBadge, Chat } from './Chat';
 import { DrawScreen } from './Draw';
+import { Pic } from './Face';
+import { LangSwitch, useT } from './lang';
 import { GuideContext, PhoneContext, SecsContext, Timer, tie, useCountdown, usePhone, type Act } from './shared';
 import { CardView, ComboBadge, DIR_COLOR, Figure, Modal, PlayerChip, ZoomContext, comboEdge, goalImage, playerColor } from './ui';
 
@@ -48,6 +50,7 @@ const STEP_HINT: Record<string, string> = {
 };
 
 const byId = (g: PlayerView, id: string) => g.players.find((p) => p.id === id)!;
+const cardName = (id: string) => CARD_BY_ID[id]?.name ?? '';
 const voters = (g: PlayerView, id: string) => g.board.filter((c) => c === id).length;
 const toggle = (arr: number[], i: number) => (arr.includes(i) ? arr.filter((x) => x !== i) : [...arr, i]);
 
@@ -77,24 +80,24 @@ function actingPlayers(g: PlayerView): Map<string, string> {
   return m;
 }
 
-function statusText(g: PlayerView): string {
-  const name = (id: string) => (id === g.me ? 'ty' : byId(g, id).name);
+function statusText(g: PlayerView): Text {
+  const name = (id: string) => (id === g.me ? msg('ty') : byId(g, id).name);
   if (g.phase === 'campaign') {
     const cs = g.campaign!;
     const pend = cs.pending;
     if (pend) {
       const who = byId(g, pend.player).name;
-      if (pend.type === 'removeOwn') return `${who} vyberá ${pend.count} ${plural(pend.count, 'voliča', 'voličov', 'voličov')} na odstránenie…`;
-      if (pend.type === 'autoVoter') return `${who} umiestňuje voliča…`;
-      return `${who} prezerá svoj balíček…`;
+      if (pend.type === 'removeOwn') return msg('{who} vyberá {n} {n|voliča|voličov} na odstránenie…', { who, n: pend.count });
+      if (pend.type === 'autoVoter') return msg('{who} umiestňuje voliča…', { who });
+      return msg('{who} prezerá svoj balíček…', { who });
     }
     const cur = g.players[cs.current]!;
-    return cur.id === g.me ? 'Si na ťahu.' : `Na ťahu: ${cur.name}`;
+    return cur.id === g.me ? 'Si na ťahu.' : msg('Na ťahu: {who}', { who: cur.name });
   }
   if (g.phase === 'coalition') {
     const cs = g.coalition!;
-    if (cs.proposal) return `${byId(g, cs.proposal.by).name} navrhuje koalíciu – hlasujú partneri.`;
-    return `Koalíciu navrhuje: ${name(cs.order[cs.idx]!)} (kolo ${Math.min(cs.round, 2)}/2)`;
+    if (cs.proposal) return msg('{who} navrhuje koalíciu – hlasujú partneri.', { who: byId(g, cs.proposal.by).name });
+    return msg('Koalíciu navrhuje: {who} (kolo {round}/2)', { who: name(cs.order[cs.idx]!), round: Math.min(cs.round, 2) });
   }
   if (g.phase === 'government') return STEP_HINT[g.gov!.step]!;
   return '';
@@ -114,12 +117,12 @@ function useUnread(chat: ChatMessage[], me: string | null, open: boolean) {
   return open ? 0 : chat.filter((m) => m.id > seen && m.from !== me).length;
 }
 
-function phoneTitle(g: PlayerView): string {
+function phoneTitle(g: PlayerView): Text {
   switch (g.phase) {
     case 'campaign':
-      return `Kampaň · ${g.board.filter(Boolean).length}/15 voličov`;
+      return msg('Kampaň · {n}/15 voličov', { n: g.board.filter(Boolean).length });
     case 'government':
-      return g.gov ? `Rok ${g.gov.year} · ${STEP_NAME[g.gov.step]}` : 'Vládne obdobie';
+      return g.gov ? msg('Rok {year} · {step}', { year: g.gov.year, step: msg(STEP_NAME[g.gov.step]!) }) : 'Vládne obdobie';
     case 'coalition':
       return 'Voľby a koalícia';
     default:
@@ -128,6 +131,7 @@ function phoneTitle(g: PlayerView): string {
 }
 
 export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onLobby }: Props) {
+  const t = useT();
   const me = g.players.find((p) => p.id === g.me) ?? null;
   const secs = useCountdown(g.deadline, clockOffset);
   const [zoom, setZoom] = useState<string | null>(null);
@@ -141,12 +145,11 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
 
   const goal = me && (
     <div className="panel goal">
-      <h3>Tvoja strana</h3>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={goalImage(me.combo)} alt="Cieľová karta" onClick={() => setZoom(goalImage(me.combo))} />
+      <h3>{t('Tvoja strana')}</h3>
+      <Pic src={goalImage(me.combo)} alt={t('Cieľová karta')} onClick={() => setZoom(goalImage(me.combo))} />
     </div>
   );
-  const infoTitle = guide ? 'Priebeh hry' : 'Chat a priebeh hry';
+  const infoTitle = guide ? t('Priebeh hry') : t('Chat a priebeh hry');
   const chatPanel = guide ? (
     !phone && guide.panel
   ) : (
@@ -155,7 +158,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
       chat={chat}
       players={g.players}
       send={sendChat}
-      disabled={g.phase === 'government' && g.gov?.step === 'voting' ? 'Počas hlasovania sa nediskutuje' : undefined}
+      disabled={g.phase === 'government' && g.gov?.step === 'voting' ? t('Počas hlasovania sa nediskutuje') : undefined}
     />
   );
   const main = (
@@ -178,25 +181,25 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
               <header className="panel gx-top">
                 <div className="col" style={{ gap: 0, minWidth: 0 }}>
                   <h2>
-                    {phoneTitle(g)}
+                    {t(phoneTitle(g))}
                     {spectator && (
                       <span className="badge" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
-                        DIVÁK
+                        {t('DIVÁK')}
                       </span>
                     )}
                   </h2>
                   <span className="muted gx-status">
                     {g.phase === 'campaign' && g.campaign!.dir === -1 && (
                       <span className="badge" style={{ marginRight: 5, fontSize: 9, padding: '0 5px', verticalAlign: 1 }}>
-                        OPAČNE
+                        {t('OPAČNE')}
                       </span>
                     )}
-                    {tie(statusText(g))}
+                    {tie(t(statusText(g)))}
                   </span>
                 </div>
                 <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
                   <Timer />
-                  <button className="icon-btn" onClick={() => setDrawer('players')} aria-label="Hráči a tvoja strana" title="Hráči a tvoja strana">
+                  <button className="icon-btn" onClick={() => setDrawer('players')} aria-label={t('Hráči a tvoja strana')} title={t('Hráči a tvoja strana')}>
                     <IconPlayers />
                   </button>
                   <button className="icon-btn" onClick={() => setDrawer('info')} aria-label={infoTitle} title={infoTitle}>
@@ -213,25 +216,26 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
               <header className="panel gx-top">
                 <div className="col" style={{ gap: 0, minWidth: 0 }}>
                   <h2>
-                    {PHASE_NAME[g.phase]}
-                    {g.phase === 'government' && g.gov ? ` · ${STEP_NAME[g.gov.step]}` : ''}
+                    {t(PHASE_NAME[g.phase]!)}
+                    {g.phase === 'government' && g.gov ? ` · ${t(STEP_NAME[g.gov.step]!)}` : ''}
                   </h2>
-                  <span className="muted gx-status">{tie(statusText(g))}</span>
+                  <span className="muted gx-status">{tie(t(statusText(g)))}</span>
                 </div>
                 <div className="row" style={{ flexWrap: 'nowrap', gap: 12 }}>
-                  {spectator && <span className="badge">DIVÁK</span>}
-                  {g.phase === 'campaign' && g.campaign!.dir === -1 && <span className="badge">OPAČNÉ PORADIE</span>}
+                  {spectator && <span className="badge">{t('DIVÁK')}</span>}
+                  {g.phase === 'campaign' && g.campaign!.dir === -1 && <span className="badge">{t('OPAČNÉ PORADIE')}</span>}
                   {g.phase === 'campaign' && (
                     <span style={{ whiteSpace: 'nowrap' }}>
-                      Voliči na plániku <strong style={{ fontSize: 20 }}>{g.board.filter(Boolean).length}</strong>/15
+                      {t.rich('Voliči na plániku {n}/15', { n: <strong style={{ fontSize: 20 }}>{g.board.filter(Boolean).length}</strong> })}
                     </span>
                   )}
                   {g.phase === 'government' && g.gov && <YearTrack year={g.gov.year} />}
                   {g.phase === 'campaign' && (
                     <button className="small" onClick={() => setHelp(true)}>
-                      Pomôcky
+                      {t('Pomôcky')}
                     </button>
                   )}
+                  <LangSwitch />
                   <Timer />
                 </div>
               </header>
@@ -252,14 +256,17 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
           )}
 
           {phone && drawer === 'players' && (
-            <Drawer side="left" title="Hráči" onClose={() => setDrawer(null)}>
+            <Drawer side="left" title={t('Hráči')} onClose={() => setDrawer(null)}>
               <Players g={g} bots={bots} acting={acting} />
               {goal}
-              {g.phase === 'campaign' && (
-                <button className="small" style={{ alignSelf: 'flex-start' }} onClick={() => setHelp(true)}>
-                  Pomôcky
-                </button>
-              )}
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                {g.phase === 'campaign' && (
+                  <button className="small" onClick={() => setHelp(true)}>
+                    {t('Pomôcky')}
+                  </button>
+                )}
+                <LangSwitch />
+              </div>
             </Drawer>
           )}
           {phone && drawer === 'info' && (
@@ -272,14 +279,12 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
 
           {zoom && (
             <Modal title="" onClose={() => setZoom(null)} wide>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={zoom} alt="" style={{ maxWidth: '100%', maxHeight: '75dvh', objectFit: 'contain', alignSelf: 'center', borderRadius: 12 }} />
+              <Pic className="zoom-pic" src={zoom} alt="" />
             </Modal>
           )}
           {help && (
-            <Modal title="Pomôcky" onClose={() => setHelp(false)}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/ui/pomocky.webp" alt="Pomôcky" style={{ maxWidth: '100%', maxHeight: '75dvh', objectFit: 'contain', alignSelf: 'center' }} />
+            <Modal title={t('Pomôcky')} onClose={() => setHelp(false)}>
+              <Pic className="zoom-pic" src="/ui/pomocky.webp" alt={t('Pomôcky')} />
             </Modal>
           )}
         </PhoneContext.Provider>
@@ -289,6 +294,7 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
 }
 
 function Drawer({ side, title, onClose, children }: { side: 'left' | 'right'; title: string; onClose: () => void; children: React.ReactNode }) {
+  const t = useT();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -300,7 +306,7 @@ function Drawer({ side, title, onClose, children }: { side: 'left' | 'right'; ti
         <div className="drawer-head">
           <h3>{title}</h3>
           <button className="small" onClick={onClose}>
-            Zavrieť
+            {t('Zavrieť')}
           </button>
         </div>
         <div className="drawer-body">{children}</div>
@@ -340,9 +346,10 @@ function PlayerStrip({
   acting: Map<string, string>;
   onOpen: () => void;
 }) {
+  const t = useT();
   const campaign = g.phase === 'campaign';
   return (
-    <button className="pstrip" onClick={onOpen} aria-label="Zobraziť hráčov">
+    <button className="pstrip" onClick={onOpen} aria-label={t('Zobraziť hráčov')}>
       {g.players.map((p) => {
         const color = playerColor(g.players, p.id);
         const count = campaign ? voters(g, p.id) : p.seats;
@@ -351,7 +358,7 @@ function PlayerStrip({
             key={p.id}
             className={`pchip${acting.has(p.id) ? ' acting' : ''}${p.id === g.me ? ' me' : ''}`}
             style={{ '--pc': color, '--edge': comboEdge(p.combo) } as React.CSSProperties}
-            title={comboName(p.combo)}
+            title={t(comboName(p.combo))}
           >
             <span className="pchip-top">
               <Figure color={color} size={18} />
@@ -365,8 +372,8 @@ function PlayerStrip({
               )}
             </span>
             <span className="pchip-name">
-              {p.id === g.me ? 'Ty' : p.name.split(' ')[0]}
-              {bots[p.id] && <span className="pchip-bot">bot</span>}
+              {p.id === g.me ? t('Ty') : p.name.split(' ')[0]}
+              {bots[p.id] && <span className="pchip-bot">{t('bot')}</span>}
             </span>
           </span>
         );
@@ -376,8 +383,9 @@ function PlayerStrip({
 }
 
 function YearTrack({ year }: { year: number }) {
+  const t = useT();
   return (
-    <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }} title={`Rok ${year} zo 4`}>
+    <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }} title={t('Rok {year} zo 4', { year })}>
       {[1, 2, 3, 4].map((y) => (
         <span
           key={y}
@@ -408,6 +416,7 @@ function YearTrack({ year }: { year: number }) {
 // ---------------------------------------------------------------------------
 
 function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotLevel>; acting: Map<string, string> }) {
+  const t = useT();
   const campaign = g.phase === 'campaign';
   return (
     <div className={`panel players${g.players.length >= 5 ? " many" : ""}${campaign ? " camp" : ""}`}>
@@ -422,45 +431,45 @@ function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotL
               <span title={p.name} style={{ fontWeight: p.id === g.me ? 900 : 700, opacity: p.eliminated ? 0.5 : 1 }}>
                 {p.name}
               </span>
-              {p.id === g.me && <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>(ty)</span>}
+              {p.id === g.me && <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>{t('(ty)')}</span>}
             </div>
             <div className="prow-stats">
-              <span className="stat-big" title={campaign ? 'Voliči na plániku' : 'Poslanci'}>
+              <span className="stat-big" title={campaign ? t('Voliči na plániku') : t('Poslanci')}>
                 <Figure color={color} size={26} />
                 {count}
               </span>
-              <span className="stat-label">{campaign ? 'voliči' : 'poslanci'}</span>
+              <span className="stat-label">{campaign ? t('voliči') : t('poslanci')}</span>
               {!campaign && (
-                <span className="stat-small" title="Politické body">
+                <span className="stat-small" title={t('Politické body')}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/ui/zeton_1.webp" width={16} height={16} alt="" />
-                  {p.points} b.
+                  {t('{n} b.', { n: p.points })}
                 </span>
               )}
             </div>
             <div className="row" style={{ gap: 3 }}>
-              {label && <span className="act-label">{label}</span>}
+              {label && <span className="act-label">{t(label)}</span>}
               {bots[p.id] && <BotBadge level={BOT_LEVEL_NAME[bots[p.id]!]} />}
               <ComboBadge combo={p.combo} p={p} />
-              {p.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>PREMIÉR</span>}
-              {p.role && <span className="badge">{p.role === 'coalition' ? 'KOALÍCIA' : 'OPOZÍCIA'}</span>}
-              {p.eliminated && <span className="badge" style={{ background: '#444', color: '#fff' }}>MIMO HRY</span>}
+              {p.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>{t('PREMIÉR')}</span>}
+              {p.role && <span className="badge">{p.role === 'coalition' ? t('KOALÍCIA') : t('OPOZÍCIA')}</span>}
+              {p.eliminated && <span className="badge" style={{ background: '#444', color: '#fff' }}>{t('MIMO HRY')}</span>}
             </div>
             {g.phase === 'campaign' && (
               <div className="prow-info">
                 <span>
-                  ruka {p.handCount} · balíček {p.deckCount}
+                  {t('ruka {hand} · balíček {deck}', { hand: p.handCount, deck: p.deckCount })}
                   {(p.restrict.noPromise || p.restrict.onlyPromise || p.restrict.noDraw) && (
                     <span style={{ color: '#ffb4b4' }}>
                       {' · '}
-                      {[p.restrict.noPromise && 'nesmie hrať sľub', p.restrict.onlyPromise && 'smie hrať iba sľub', p.restrict.noDraw && 'neťahá kartu']
+                      {[p.restrict.noPromise && t('nesmie hrať sľub'), p.restrict.onlyPromise && t('smie hrať iba sľub'), p.restrict.noDraw && t('neťahá kartu')]
                         .filter(Boolean)
                         .join(', ')}
                     </span>
                   )}
                 </span>
                 {p.promises.length > 0 && (
-                  <span className="mini-cards" title="Vyložené sľuby">
+                  <span className="mini-cards" title={t('Vyložené sľuby')}>
                     {p.promises.map((id) => (
                       <CardView key={id} id={id} />
                     ))}
@@ -476,29 +485,33 @@ function Players({ g, bots, acting }: { g: PlayerView; bots: Record<string, BotL
 }
 
 function PlayTitle({ g, lp }: { g: PlayerView; lp: LastPlay }) {
+  const t = useT();
   const p = byId(g, lp.player);
   const c = lp.cardId ? CARD_BY_ID[lp.cardId] : null;
-  const who = <strong style={{ color: playerColor(g.players, p.id) }}>{p.id === g.me ? 'Ty' : p.name}</strong>;
-  if (lp.kind === 'timeout') return <span>{who}: čas na ťah vypršal – karta odhodená</span>;
+  const who = <strong style={{ color: playerColor(g.players, p.id) }}>{p.id === g.me ? t('Ty') : p.name}</strong>;
+  if (lp.kind === 'timeout') return <span>{t.rich('{who}: čas na ťah vypršal, karta odhodená', { who })}</span>;
   if (lp.kind === 'discard' || !c)
     return (
       <span>
-        {who} {p.id === g.me ? 'odhadzuješ' : 'odhadzuje'} kartu (žiadna sa nedala zahrať)
+        {t.rich(p.id === g.me ? '{who} odhadzuješ kartu (žiadna sa nedala zahrať)' : '{who} odhadzuje kartu (žiadna sa nedala zahrať)', { who })}
       </span>
     );
+  const mine = p.id === g.me;
+  const title =
+    c.kind === 'promise' ? (mine ? '{who} hráš sľub {card}' : '{who} hrá sľub {card}') : mine ? '{who} hráš aktivitu {card}' : '{who} hrá aktivitu {card}';
   return (
     <span>
-      {who} {p.id === g.me ? 'hráš' : 'hrá'} {c.kind === 'promise' ? 'sľub' : 'aktivitu'} <strong>{c.name}</strong>
+      {t.rich(title, { who, card: <strong>{t(c.name)}</strong> })}
       {lp.repeated && CARD_BY_ID[lp.repeated] && (
         <>
           {' '}
-          → opakuje <strong>{CARD_BY_ID[lp.repeated]!.name}</strong>
+          {t.rich('→ opakuje {card}', { card: <strong>{t(CARD_BY_ID[lp.repeated]!.name)}</strong> })}
         </>
       )}
       {lp.target && (
         <>
           {' '}
-          → cieľ: <strong style={{ color: playerColor(g.players, lp.target) }}>{byId(g, lp.target).name}</strong>
+          {t.rich('→ cieľ: {who}', { who: <strong style={{ color: playerColor(g.players, lp.target) }}>{byId(g, lp.target).name}</strong> })}
         </>
       )}
     </span>
@@ -506,9 +519,9 @@ function PlayTitle({ g, lp }: { g: PlayerView; lp: LastPlay }) {
 }
 
 /** Result lines without the ones the title already says. */
-const visibleResult = (lp: LastPlay) => lp.result.filter((r) => !r.includes(' opakuje aktivitu '));
+const visibleResult = (lp: LastPlay) => lp.result.filter((r) => !sk(r).includes(' opakuje aktivitu '));
 
-type LogItem = { key: string; play?: LastPlay; msg?: string };
+type LogItem = { key: string; play?: LastPlay; text?: Text };
 
 /** The game log, newest first, with campaign plays shown as a card and their results instead of plain lines. */
 function mergeLog(log: LogEntry[], plays: LastPlay[], players: PublicPlayer[]): LogItem[] {
@@ -516,35 +529,41 @@ function mergeLog(log: LogEntry[], plays: LastPlay[], players: PublicPlayer[]): 
   for (const lp of plays) if (lp.at !== undefined) byAt.set(lp.at, [...(byAt.get(lp.at) ?? []), lp]);
   const used = new Set<number>();
   const name = (id: string) => players.find((p) => p.id === id)?.name ?? '';
-  const isTitle = (lp: LastPlay, msg: string) =>
-    msg.startsWith(`${name(lp.player)} hrá `) || msg === `${name(lp.player)} odhadzuje kartu` || msg === `${name(lp.player)}: čas na ťah vypršal, karta odhodená` ||
-    msg === `${name(lp.player)} nestihol ťah, karta odhodená`;
+  /** The log line that says the same as the title of this play. */
+  const title = (lp: LastPlay) => {
+    const who = name(lp.player);
+    const c = lp.cardId ? CARD_BY_ID[lp.cardId] : undefined;
+    if (lp.kind === 'timeout') return sk(msg('{who}: čas na ťah vypršal, karta odhodená', { who }));
+    if (lp.kind === 'discard' || !c) return sk(msg('{who} odhadzuje kartu', { who }));
+    return sk(msg(c.kind === 'promise' ? '{who} hrá sľub {card}' : '{who} hrá aktivitu {card}', { who, card: c.name }));
+  };
   const out: LogItem[] = [];
   for (let i = log.length - 1; i >= 0; i--) {
     const l = log[i]!;
     const same = byAt.get(l.at);
     if (same) {
-      const lp = [...same].reverse().find((x) => !used.has(x.id) && isTitle(x, l.msg));
+      const lp = [...same].reverse().find((x) => !used.has(x.id) && title(x) === l.msg);
       if (lp) {
         used.add(lp.id);
         out.push({ key: `p${lp.id}`, play: lp });
         continue;
       }
-      if (same.some((x) => x.result.includes(l.msg))) continue;
+      if (same.some((x) => x.result.some((r) => sk(r) === l.msg))) continue;
     }
-    out.push({ key: `l${i}`, msg: l.msg });
+    out.push({ key: `l${i}`, text: l.text ?? l.msg });
   }
   return out;
 }
 
 function GameLog({ g }: { g: PlayerView }) {
+  const t = useT();
   const plays = g.campaign?.plays;
   const items = useMemo(() => mergeLog(g.log, plays ?? [], g.players), [g.log, plays, g.players]);
   return (
     <div className="panel fill-panel game-log">
-      <h3>Priebeh hry</h3>
+      <h3>{t('Priebeh hry')}</h3>
       <div className="scroll col" style={{ gap: 0, flex: '1 1 0' }}>
-        {!items.length && <span className="muted">Zatiaľ sa nič nestalo.</span>}
+        {!items.length && <span className="muted">{t('Zatiaľ sa nič nestalo.')}</span>}
         {items.map((it, i) =>
           it.play ? (
             <div key={it.key} className={`play${i === 0 ? ' newest' : ''}`}>
@@ -553,14 +572,14 @@ function GameLog({ g }: { g: PlayerView }) {
                 <PlayTitle g={g} lp={it.play} />
                 {visibleResult(it.play).map((r, k) => (
                   <span key={k} className="result">
-                    {tie(r)}
+                    {tie(t(r))}
                   </span>
                 ))}
               </div>
             </div>
           ) : (
             <div key={it.key} className={`log-line${i === 0 ? ' newest' : ''}`}>
-              {tie(it.msg!)}
+              {tie(t(it.text!))}
             </div>
           ),
         )}
@@ -574,7 +593,7 @@ interface VoteRow {
   /** null = did not vote in time (counts as no). */
   yes: boolean | null;
   pts: number;
-  why: string;
+  why: Text;
 }
 
 /** Who voted how on the last promise, and what it brought each player. */
@@ -584,11 +603,11 @@ function voteRows(g: PlayerView, lv: VoteOutcome): VoteRow[] {
     .map((p) => {
       const yes = lv.votes[p.id] ?? null;
       const pts = lv.points?.[p.id] ?? 0;
-      let why = '';
+      let why: Text = '';
       if (p.id === lv.owner) {
         const n = lv.ownStaff ?? 0;
         const value = CARD_BY_ID[lv.cardId]?.value ?? 1;
-        why = !lv.passed ? 'sľub neprešiel' : n ? `hodnota ${value} × ${poslanci(n)}` : 'na sľube bez vlastného poslanca';
+        why = !lv.passed ? 'sľub neprešiel' : n ? msg('hodnota {value} × {n} {n|poslanec|poslanci|poslancov}', { value, n }) : 'na sľube bez vlastného poslanca';
       } else if (yes === null) why = 'bez hlasu, ráta sa ako nie';
       else if (yes && lv.passed) why = pts > 0 ? 'sľub je v súlade s cieľom' : pts < 0 ? 'sľub je proti cieľu' : 'sľub nie je v cieli';
       return { p, yes, pts, why };
@@ -596,21 +615,24 @@ function voteRows(g: PlayerView, lv: VoteOutcome): VoteRow[] {
 }
 
 function Points({ pts }: { pts: number }) {
-  return <strong className={pts > 0 ? 'pts-up' : pts < 0 ? 'pts-down' : 'pts-zero'}>{pts > 0 ? `+${pts} b.` : pts < 0 ? `−${-pts} b.` : '0 b.'}</strong>;
+  const t = useT();
+  return <strong className={pts > 0 ? 'pts-up' : pts < 0 ? 'pts-down' : 'pts-zero'}>{t(pts > 0 ? '+{n} b.' : pts < 0 ? '−{n} b.' : '{n} b.', { n: Math.abs(pts) })}</strong>;
 }
 
 /** Seats for and against, with a mark at the majority. */
 function VoteBar({ g, lv }: { g: PlayerView; lv: VoteOutcome }) {
+  const t = useT();
   const total = g.players.reduce((a, p) => a + (p.eliminated ? 0 : p.seats), 0) || 1;
   const need = lv.need ?? Math.floor(total / 2) + 1;
+  const sums = t('Za {yes} · proti {no} · treba {need}', { yes: lv.yesSeats, no: total - lv.yesSeats, need });
   return (
     <div className="col" style={{ gap: 4 }}>
-      <div className="vote-bar" role="img" aria-label={`Za ${lv.yesSeats}, proti ${total - lv.yesSeats}, treba ${need}`}>
+      <div className="vote-bar" role="img" aria-label={sums}>
         <span className="yes" style={{ width: `${(lv.yesSeats / total) * 100}%` }} />
         <span className="need" style={{ left: `${(need / total) * 100}%` }} />
       </div>
       <span className="muted" style={{ fontSize: 13 }}>
-        {tie(`Za ${lv.yesSeats} · proti ${total - lv.yesSeats} · treba ${need}`)}
+        {tie(sums)}
       </span>
     </div>
   );
@@ -618,16 +640,17 @@ function VoteBar({ g, lv }: { g: PlayerView; lv: VoteOutcome }) {
 
 /** Result of the vote that has just ended: shown to everybody for a few seconds before the game goes on. */
 function VoteResultDialog({ g }: { g: PlayerView }) {
+  const t = useT();
   const gov = g.gov!;
   const lv = gov.lastVote;
   if (!lv) return null;
   return (
-    <Modal title={`Výsledok hlasovania ${gov.voteIdx + 1}/${gov.agenda.length}`} minimizable aside={<Timer small />} key={`result-${gov.year}-${lv.cardId}`}>
+    <Modal title={t('Výsledok hlasovania {i}/{n}', { i: gov.voteIdx + 1, n: gov.agenda.length })} minimizable aside={<Timer small />} key={`result-${gov.year}-${lv.cardId}`}>
       <div className="vr-head">
         <CardView id={lv.cardId} zoom={false} />
         <div className="col" style={{ gap: 6, minWidth: 0 }}>
-          <strong className={`vr-verdict ${lv.passed ? 'pts-up' : 'pts-down'}`}>{lv.passed ? 'SCHVÁLENÝ' : 'NESCHVÁLENÝ'}</strong>
-          <h3 style={{ margin: 0 }}>{CARD_BY_ID[lv.cardId]?.name}</h3>
+          <strong className={`vr-verdict ${lv.passed ? 'pts-up' : 'pts-down'}`}>{lv.passed ? t('SCHVÁLENÝ') : t('NESCHVÁLENÝ')}</strong>
+          <h3 style={{ margin: 0 }}>{t(cardName(lv.cardId))}</h3>
           <VoteBar g={g} lv={lv} />
         </div>
       </div>
@@ -637,18 +660,17 @@ function VoteResultDialog({ g }: { g: PlayerView }) {
             {yes === null ? (
               <span className="vr-card none">?</span>
             ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className={`vr-card ${yes ? 'yes' : 'no'}`} src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} width={283} height={400} alt={yes ? 'Áno' : 'Nie'} />
+              <Pic className={`vr-card ${yes ? 'yes' : 'no'}`} src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} alt={yes ? t('Áno') : t('Nie')} />
             )}
             <div className="vr-who">
               <PlayerChip p={p} players={g.players} me={g.me} />
               <span className="muted">
-                {p.id === lv.owner && <span className="badge">MAJITEĽ</span>} {tie(poslanci(p.seats))}
+                {p.id === lv.owner && <span className="badge">{t('MAJITEĽ')}</span>} {tie(t('{n} {n|poslanec|poslanci|poslancov}', { n: p.seats }))}
               </span>
             </div>
             <div className="vr-pts">
               <Points pts={pts} />
-              {why && <span className="muted">{tie(why)}</span>}
+              {why && <span className="muted">{tie(t(why))}</span>}
             </div>
           </div>
         ))}
@@ -658,26 +680,27 @@ function VoteResultDialog({ g }: { g: PlayerView }) {
 }
 
 function LastVote({ g }: { g: PlayerView }) {
+  const t = useT();
   const lv = g.gov?.lastVote;
   // While the result dialog is up, the panel would only repeat it.
   if (!lv || g.gov!.step === 'result') return null;
   return (
     <div className="panel plays">
-      <h3>Posledné hlasovanie</h3>
+      <h3>{t('Posledné hlasovanie')}</h3>
       <div className="scroll">
         <div className="play newest">
           <CardView id={lv.cardId} />
           <span>
-            <strong>{CARD_BY_ID[lv.cardId]?.name}</strong>
+            <strong>{t(cardName(lv.cardId))}</strong>
             <br />
-            <strong className={lv.passed ? 'pts-up' : 'pts-down'}>{lv.passed ? 'SCHVÁLENÝ' : 'NESCHVÁLENÝ'}</strong>{' '}
-            <span className="muted">{tie(`(${lv.yesSeats} za)`)}</span>
+            <strong className={lv.passed ? 'pts-up' : 'pts-down'}>{lv.passed ? t('SCHVÁLENÝ') : t('NESCHVÁLENÝ')}</strong>{' '}
+            <span className="muted">{tie(t('({n} za)', { n: lv.yesSeats }))}</span>
           </span>
         </div>
         {voteRows(g, lv).map(({ p, yes, pts }) => (
           <div key={p.id} className="lv-row">
             <PlayerChip p={p} players={g.players} me={g.me} />
-            <span className={`lv-vote ${yes ? 'yes' : 'no'}`}>{yes === null ? '–' : yes ? 'ÁNO' : 'NIE'}</span>
+            <span className={`lv-vote ${yes ? 'yes' : 'no'}`}>{yes === null ? '–' : yes ? t('ÁNO') : t('NIE')}</span>
             <Points pts={pts} />
           </div>
         ))}
@@ -737,10 +760,10 @@ function Board({
   mySpectrum?: Set<number>;
   flash?: { cells: number[]; color: string } | null;
 }) {
+  const t = useT();
   return (
     <div className="board">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/board/front.webp" alt="Hrací plánik" draggable={false} />
+      <Pic src="/board/front.webp" alt={t('Hrací plánik')} />
       {g.board.map((owner, i) => {
         const r = Math.floor(i / 5);
         const c = i % 5;
@@ -887,6 +910,7 @@ function Campaign({
   spot: LastPlay | null;
   skipSpot: () => void;
 }) {
+  const t = useT();
   const cs = g.campaign!;
   const current = g.players[cs.current]!;
   const pend = cs.pending;
@@ -984,12 +1008,12 @@ function Campaign({
                 <CardView id={card.id} fill />
                 <div className="spot-text">
                   <span>
-                    Hráš <strong>{card.name}</strong>
+                    {t.rich('Hráš {card}', { card: <strong>{t(card.name)}</strong> })}
                   </span>
                 </div>
               </div>
             ) : (
-              <div className="stage-empty">Tu sa ukáže karta, ktorú zahrá súper.</div>
+              <div className="stage-empty">{t('Tu sa ukáže karta, ktorú zahrá súper.')}</div>
             )}
           </div>
         )}
@@ -1024,7 +1048,7 @@ function Campaign({
               onClick={myTurn && !busy && (!guide || choosable(id)) ? () => (setCardId(id), setPrm({})) : undefined}
             />
           ))}
-          {!me && <span className="muted">Sleduješ hru ako divák.</span>}
+          {!me && <span className="muted">{t('Sleduješ hru ako divák.')}</span>}
         </div>
         {!phone && (
           <div className="panel action-box">
@@ -1062,8 +1086,8 @@ function Campaign({
       )}
       {myPending && myPending.type === 'reorder' && <ReorderDialog cards={myPending.cards} run={run} />}
       {myPending && myPending.type === 'tutor' && me && (
-        <Modal title="Vyber si kartu z balíčka" minimizable aside={<Timer small />}>
-          <span className="muted">Kliknutím si kartu vezmeš do ruky.</span>
+        <Modal title={t('Vyber si kartu z balíčka')} minimizable aside={<Timer small />}>
+          <span className="muted">{t('Kliknutím si kartu vezmeš do ruky.')}</span>
           <div className="pick-list">
             {(me.deck ?? []).map((id) => (
               <CardView key={id} id={id} width={110} onClick={() => void run({ type: 'pickFromDeck', cardId: id })} />
@@ -1076,22 +1100,23 @@ function Campaign({
 }
 
 function Spotlight({ g, lp, onClick, banner }: { g: PlayerView; lp: LastPlay; onClick: () => void; banner?: boolean }) {
+  const t = useT();
   const c = lp.cardId ? CARD_BY_ID[lp.cardId] : null;
   return (
     <div
       className={banner ? 'spot-banner' : 'spot-inner'}
       key={lp.id}
       onClick={onClick}
-      title="Kliknutím zavrieš"
+      title={t('Kliknutím zavrieš')}
       style={{ '--pc': playerColor(g.players, lp.player) } as React.CSSProperties}
     >
       <CardView id={lp.cardId} fill zoom={false} />
       <div className="spot-text">
         <PlayTitle g={g} lp={lp} />
-        {c && c.kind === 'activity' && <span className="muted" style={{ fontSize: '0.85em' }}>{tie(c.text)}</span>}
+        {c && c.kind === 'activity' && <span className="muted" style={{ fontSize: '0.85em' }}>{tie(t(c.text))}</span>}
         {visibleResult(lp).map((r, k) => (
           <span key={k} style={{ fontSize: '0.9em' }}>
-            • {tie(r)}
+            • {tie(t(r))}
           </span>
         ))}
       </div>
@@ -1122,41 +1147,42 @@ function ActionPrompt({
   anyPlayable: boolean;
   onCancel: () => void;
 }) {
+  const t = useT();
   const cs = g.campaign!;
   const phone = useContext(PhoneContext);
   if (myPending?.type === 'autoVoter')
     return (
       <>
-        <strong className="big">Získaj voliča</strong>
-        <span>Všetky sľuby sú zahraté. Klikni na voľné políčko vo svojom spektre.</span>
+        <strong className="big">{t('Získaj voliča')}</strong>
+        <span>{t('Všetky sľuby sú zahraté. Klikni na voľné políčko vo svojom spektre.')}</span>
       </>
     );
   if (myPending?.type === 'removeOwn')
     return (
       <>
-        <strong className="big">Odstráň svojich voličov</strong>
+        <strong className="big">{t('Odstráň svojich voličov')}</strong>
         <span>
           {tie(
-            `Klikni na plániku na ${myPending.count} ${plural(myPending.count, 'svojho voliča', 'svojich voličov', 'svojich voličov')} (${chosen}/${myPending.count}).`,
+            t('Klikni na plániku na {n} {n|svojho voliča|svojich voličov} ({chosen}/{n}).', { n: myPending.count, chosen }),
           )}
         </span>
       </>
     );
-  if (myPending) return <span>Vyber v okne…</span>;
+  if (myPending) return <span>{t('Vyber v okne…')}</span>;
   if (card) {
     const e = (inputCard ?? card).effects[0]!;
     return (
       <>
-        <strong className="big">{card.name}</strong>
-        {inputCard && <span className="muted">Opakuješ: {inputCard.name}</span>}
+        <strong className="big">{t(card.name)}</strong>
+        {inputCard && <span className="muted">{t('Opakuješ: {card}', { card: msg(inputCard.name) })}</span>}
         <span>
           {tie(
-            (e.op === 'removeVoter' ? 'Klikni na voliča, ktorého odstrániš.' : `Klikni na plániku na ${need} ${plural(need, 'políčko', 'políčka', 'políčok')}.`) +
+            (e.op === 'removeVoter' ? t('Klikni na voliča, ktorého odstrániš.') : t('Klikni na plániku na {n} {n|políčko|políčka|políčok}.', { n: need })) +
               (need > 1 ? ` (${chosen}/${need})` : ''),
           )}
         </span>
         <button className="small" onClick={onCancel} style={{ alignSelf: 'flex-start' }}>
-          Zrušiť
+          {t('Zrušiť')}
         </button>
       </>
     );
@@ -1164,11 +1190,11 @@ function ActionPrompt({
   if (myTurn && me)
     return (
       <>
-        <strong className="big">Si na ťahu</strong>
-        <span>{anyPlayable ? 'Klikni na kartu, ktorú chceš zahrať.' : 'Nemáš kartu, ktorú môžeš zahrať. Klikni na kartu a odhoď ju.'}</span>
-        {me.restrict.noPromise && <span style={{ color: '#ffb4b4' }}>Tento ťah nesmieš hrať sľub.</span>}
-        {me.restrict.onlyPromise && <span style={{ color: '#ffb4b4' }}>Tento ťah smieš hrať iba sľub.</span>}
-        {me.restrict.noDraw && <span style={{ color: '#ffb4b4' }}>Po ťahu si nepotiahneš kartu.</span>}
+        <strong className="big">{t('Si na ťahu')}</strong>
+        <span>{anyPlayable ? t('Klikni na kartu, ktorú chceš zahrať.') : t('Nemáš kartu, ktorú môžeš zahrať. Klikni na kartu a odhoď ju.')}</span>
+        {me.restrict.noPromise && <span style={{ color: '#ffb4b4' }}>{t('Tento ťah nesmieš hrať sľub.')}</span>}
+        {me.restrict.onlyPromise && <span style={{ color: '#ffb4b4' }}>{t('Tento ťah smieš hrať iba sľub.')}</span>}
+        {me.restrict.noDraw && <span style={{ color: '#ffb4b4' }}>{t('Po ťahu si nepotiahneš kartu.')}</span>}
         <DeckInfo me={me} />
       </>
     );
@@ -1176,8 +1202,8 @@ function ActionPrompt({
   return (
     <>
       <span className="muted">
-        Na ťahu: <strong style={{ color: playerColor(g.players, cur.id) }}>{cur.name}</strong>. Zahrané karty sa ukážu{' '}
-        {phone ? 'na mieste tvojich kariet' : 'vedľa plánika'} a v priebehu hry.
+        {t.rich('Na ťahu: {who}.', { who: <strong style={{ color: playerColor(g.players, cur.id) }}>{cur.name}</strong> })}{' '}
+        {phone ? t('Zahrané karty sa ukážu na mieste tvojich kariet a v priebehu hry.') : t('Zahrané karty sa ukážu vedľa plánika a v priebehu hry.')}
       </span>
       {me && <DeckInfo me={me} />}
     </>
@@ -1186,20 +1212,19 @@ function ActionPrompt({
 
 /** Cards left to draw; one is drawn at the end of every turn while any are left. */
 function DeckInfo({ me }: { me: PublicPlayer }) {
+  const t = useT();
   return me.deckCount > 0 ? (
     <span className="muted" style={{ fontSize: 12 }}>
-      <span className="nowrap">
-        V balíčku {me.deckCount} {plural(me.deckCount, 'karta', 'karty', 'kariet')}
-      </span>
+      <span className="nowrap">{t('V balíčku {n} {n|karta|karty|kariet}', { n: me.deckCount })}</span>
       {!me.restrict.noDraw && (
         <>
           {' · '}
-          <span className="nowrap">na konci ťahu ťaháš 1</span>
+          <span className="nowrap">{t('na konci ťahu ťaháš 1')}</span>
         </>
       )}
     </span>
   ) : (
-    <span style={{ fontSize: 12, color: '#ffb4b4' }}>Balíček je prázdny, už neťaháš.</span>
+    <span style={{ fontSize: 12, color: '#ffb4b4' }}>{t('Balíček je prázdny, už neťaháš.')}</span>
   );
 }
 
@@ -1216,6 +1241,7 @@ function PlayerPick({
   extra?: (p: PublicPlayer) => React.ReactNode;
   disabled?: boolean;
 }) {
+  const t = useT();
   return (
     <div className="pick-list">
       {options.map((p) => (
@@ -1224,16 +1250,16 @@ function PlayerPick({
           <span className="col" style={{ gap: 0, alignItems: 'flex-start' }}>
             <span>
               {p.name}
-              {p.id === g.me ? ' (ty)' : ''}
+              {p.id === g.me ? ` ${t('(ty)')}` : ''}
             </span>
             <span style={{ fontSize: 11, fontWeight: 400 }}>
-              voliči {voters(g, p.id)} · ruka {p.handCount}
+              {t('voliči {n} · ruka {hand}', { n: voters(g, p.id), hand: p.handCount })}
               {extra ? <> · {extra(p)}</> : null}
             </span>
           </span>
         </button>
       ))}
-      {!options.length && <span className="muted">Nie je koho vybrať.</span>}
+      {!options.length && <span className="muted">{t('Nie je koho vybrať.')}</span>}
     </div>
   );
 }
@@ -1262,6 +1288,7 @@ function CardDialog({
   canDiscard: boolean;
   onCancel: () => void;
 }) {
+  const t = useT();
   const kind = inputKind(card);
   const send = (p: PlayParams) => void run({ type: 'play', cardId: card.id, ...p });
   const repeatFrom = kind === 'repeat' && prm.target ? byId(g, prm.target) : null;
@@ -1273,14 +1300,14 @@ function CardDialog({
     if (k === 'target' && e)
       return (
         <>
-          <span>{e.op === 'forceRemove' ? 'Vyber hráča, ktorý musí odstrániť voličov:' : 'Vyber hráča:'}</span>
+          <span>{e.op === 'forceRemove' ? t('Vyber hráča, ktorý musí odstrániť voličov:') : t('Vyber hráča:')}</span>
           <PlayerPick g={g} options={targetOptions(g, me, e.op)} onPick={(t) => done({ target: t })} disabled={busy} />
         </>
       );
     if (k === 'pick')
       return (
         <>
-          <span>Vyber kartu z odhadzovacieho balíčka:</span>
+          <span>{t('Vyber kartu z odhadzovacieho balíčka:')}</span>
           <div className="pick-list">
             {(me.discard ?? []).map((id) => (
               <CardView key={id} id={id} width={92} onClick={() => done({ pick: id })} />
@@ -1290,28 +1317,28 @@ function CardDialog({
       );
     return (
       <button className="primary" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => done({})}>
-        Zahrať kartu
+        {t('Zahrať kartu')}
       </button>
     );
   };
 
   let body: React.ReactNode;
-  if (!canPlay) body = <span style={{ color: '#ffb4b4' }}>Túto kartu teraz nemôžeš zahrať.</span>;
+  if (!canPlay) body = <span style={{ color: '#ffb4b4' }}>{t('Túto kartu teraz nemôžeš zahrať.')}</span>;
   else if (kind === 'repeat' && !sub)
     body = (
       <>
-        <span>Koho poslednú aktivitu zopakuješ?</span>
+        <span>{t('Koho poslednú aktivitu zopakuješ?')}</span>
         <PlayerPick
           g={g}
           options={targetOptions(g, me, 'repeatLast')}
           disabled={busy}
-          extra={(p) => <strong>{p.lastActivity ? CARD_BY_ID[p.lastActivity]!.name : ''}</strong>}
-          onPick={(t) => {
-            const c = CARD_BY_ID[byId(g, t).lastActivity!]!;
+          extra={(p) => <strong>{p.lastActivity ? t(cardName(p.lastActivity)) : ''}</strong>}
+          onPick={(target) => {
+            const c = CARD_BY_ID[byId(g, target).lastActivity!]!;
             const k = inputKind(c);
             const cells = k === 'cells' ? cellNeed(g, me, c.effects[0]!) : 0;
-            if (k === 'none' || (k === 'cells' && cells === 0)) send({ target: t, sub: {} });
-            else setPrm({ target: t, sub: {} });
+            if (k === 'none' || (k === 'cells' && cells === 0)) send({ target, sub: {} });
+            else setPrm({ target, sub: {} });
           }}
         />
       </>
@@ -1320,7 +1347,7 @@ function CardDialog({
     body = (
       <>
         <span>
-          Opakuješ <strong>{sub.name}</strong>: <span className="muted">{sub.text}</span>
+          {t.rich('Opakuješ: {card}', { card: <strong>{t(sub.name)}</strong> })}. <span className="muted">{t(sub.text)}</span>
         </span>
         {choose(sub, (p) => send({ target: prm.target, sub: p }))}
       </>
@@ -1329,25 +1356,25 @@ function CardDialog({
 
   return (
     <Modal
-      title={card.kind === 'promise' ? 'Zahrať sľub' : 'Zahrať aktivitu'}
+      title={card.kind === 'promise' ? t('Zahrať sľub') : t('Zahrať aktivitu')}
       onClose={onCancel}
       aside={<Timer small />}
       footer={
         <>
           {canDiscard && (
             <button className="danger" disabled={busy} onClick={() => void run({ type: 'discard', cardId: card.id })}>
-              Odhodiť kartu
+              {t('Odhodiť kartu')}
             </button>
           )}
-          <button onClick={onCancel}>Zrušiť</button>
+          <button onClick={onCancel}>{t('Zrušiť')}</button>
         </>
       }
     >
       <div className="card-dialog">
         <CardView id={card.id} zoom={false} />
         <div className="col">
-          <h3 style={{ margin: 0 }}>{card.name}</h3>
-          <span className="muted">{card.text}</span>
+          <h3 style={{ margin: 0 }}>{t(card.name)}</h3>
+          <span className="muted">{tie(t(card.text))}</span>
           {body}
         </div>
       </div>
@@ -1360,6 +1387,7 @@ function sameCards(a: string[], b: string[]) {
 }
 
 function ReorderDialog({ cards, run }: { cards: string[]; run: (a: Action) => Promise<void> }) {
+  const t = useT();
   const [order, setOrder] = useState(cards);
   // Every poll brings a new array; keep the player's order unless the cards themselves changed.
   useEffect(() => setOrder((o) => (sameCards(o, cards) ? o : cards)), [cards]);
@@ -1373,16 +1401,16 @@ function ReorderDialog({ cards, run }: { cards: string[]; run: (a: Action) => Pr
     });
   return (
     <Modal
-      title="Zoraď vrchné karty balíčka"
+      title={t('Zoraď vrchné karty balíčka')}
       minimizable
       aside={<Timer small />}
       footer={
         <button className="primary" onClick={() => void run({ type: 'reorder', order })}>
-          Potvrdiť poradie
+          {t('Potvrdiť poradie')}
         </button>
       }
     >
-      <span className="muted">Vľavo = navrchu balíčka.</span>
+      <span className="muted">{t('Vľavo = navrchu balíčka.')}</span>
       <div className="row" style={{ alignItems: 'flex-start' }}>
         {order.map((id, i) => (
           <div key={id} className="col" style={{ alignItems: 'center' }}>
@@ -1407,6 +1435,7 @@ function ReorderDialog({ cards, run }: { cards: string[]; run: (a: Action) => Pr
 // ---------------------------------------------------------------------------
 
 function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+  const t = useT();
   const cs = g.coalition!;
   const proposer = byId(g, cs.order[cs.idx]!);
   const need = Math.floor(g.players.reduce((a, p) => a + p.seats, 0) / 2) + 1;
@@ -1416,7 +1445,7 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
 
   return (
     <div className="panel center-panel">
-      <h3>Výsledky volieb · väčšina: {need} poslancov</h3>
+      <h3>{t('Výsledky volieb · väčšina: {n} {n|poslanec|poslanci|poslancov}', { n: need })}</h3>
       {cs.order.map((id, i) => {
         const p = byId(g, id);
         return (
@@ -1433,14 +1462,13 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
         );
       })}
       <span className="muted">
-        Kolo návrhov {Math.min(cs.round, 2)} / 2 · navrhuje: <strong style={{ color: '#fff' }}>{proposer.name}</strong>. Ak sa nedohodnete,
-        koalíciu vytvoria najsilnejšie strany.
+        {t.rich('Kolo návrhov {round}/2 · navrhuje: {who}.', { round: Math.min(cs.round, 2), who: <strong style={{ color: '#fff' }}>{proposer.name}</strong> })}{' '}
+        {t('Ak sa nedohodnete, koalíciu vytvoria najsilnejšie strany.')}
       </span>
       {pr && (
         <div className="panel col" style={{ background: '#000' }}>
           <span style={{ fontSize: 17 }}>
-            <strong>{byId(g, pr.by).name}</strong> navrhuje koalíciu <strong>{pr.members.map((m) => byId(g, m).name).join(' + ')}</strong> ·
-            premiér <strong>{byId(g, pr.premier).name}</strong>
+            <ProposalText g={g} />
           </span>
           <ProposalVotes g={g} />
         </div>
@@ -1448,14 +1476,12 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
 
       {dialogs && !pr && me && proposer.id === me.id && <ProposeDialog g={g} me={me} need={need} act={act} key={`${cs.round}:${cs.idx}`} />}
       {dialogs && pr && myVote && (
-        <Modal title="Návrh koalície" minimizable aside={<Timer small />}>
+        <Modal title={t('Návrh koalície')} minimizable aside={<Timer small />}>
           <span style={{ fontSize: 17 }}>
-            <strong>{byId(g, pr.by).name}</strong> navrhuje koalíciu <strong>{pr.members.map((m) => byId(g, m).name).join(' + ')}</strong>
-            {' · '}premiér <strong>{byId(g, pr.premier).name}</strong> (
-            {poslanci(pr.members.reduce((a, m) => a + byId(g, m).seats, 0))}).
+            <ProposalText g={g} /> ({t('{n} {n|poslanec|poslanci|poslancov}', { n: pr.members.reduce((a, m) => a + byId(g, m).seats, 0) })})
           </span>
           <ProposalVotes g={g} />
-          <span>Súhlasíš?</span>
+          <span>{t('Súhlasíš?')}</span>
           <div className="vote-cards">
             <VoteCard yes onClick={() => act({ type: 'voteProposal', accept: true })} />
             <VoteCard yes={false} onClick={() => act({ type: 'voteProposal', accept: false })} />
@@ -1466,13 +1492,24 @@ function Coalition({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act
   );
 }
 
+function ProposalText({ g }: { g: PlayerView }) {
+  const t = useT();
+  const pr = g.coalition!.proposal!;
+  return t.rich('{who} navrhuje koalíciu {parties} · premiér {premier}', {
+    who: <strong>{byId(g, pr.by).name}</strong>,
+    parties: <strong>{pr.members.map((m) => byId(g, m).name).join(' + ')}</strong>,
+    premier: <strong>{byId(g, pr.premier).name}</strong>,
+  });
+}
+
 function ProposalVotes({ g }: { g: PlayerView }) {
+  const t = useT();
   const pr = g.coalition!.proposal!;
   return (
     <div className="row">
       {pr.members.map((m) => (
         <span key={m} className="badge" style={{ background: m in pr.votes ? (pr.votes[m] ? '#2e8b3a' : 'var(--red)') : '#444', color: '#fff' }}>
-          {byId(g, m).name}: {m in pr.votes ? (pr.votes[m] ? 'ÁNO' : 'NIE') : '…'}
+          {byId(g, m).name}: {m in pr.votes ? (pr.votes[m] ? t('ÁNO') : t('NIE')) : '…'}
         </span>
       ))}
     </div>
@@ -1480,25 +1517,26 @@ function ProposalVotes({ g }: { g: PlayerView }) {
 }
 
 function ProposeDialog({ g, me, need, act }: { g: PlayerView; me: PublicPlayer; need: number; act: Act }) {
+  const t = useT();
   const cs = g.coalition!;
   const [members, setMembers] = useState<string[]>([me.id]);
   const [premier, setPremier] = useState<string>(me.id);
   const seats = members.reduce((a, m) => a + (g.players.find((p) => p.id === m)?.seats ?? 0), 0);
   return (
     <Modal
-      title="Navrhni koalíciu a premiéra"
+      title={t('Navrhni koalíciu a premiéra')}
       minimizable
       aside={<Timer small />}
       footer={
         <>
-          <button onClick={() => act({ type: 'skipProposal' })}>Preskočiť</button>
+          <button onClick={() => act({ type: 'skipProposal' })}>{t('Preskočiť')}</button>
           <button className="primary" disabled={seats < need || !members.includes(premier)} onClick={() => act({ type: 'propose', members, premier })}>
-            Navrhnúť ({seats}/{need} poslancov)
+            {t('Navrhnúť ({seats}/{n} {n|poslanec|poslanci|poslancov})', { seats, n: need })}
           </button>
         </>
       }
     >
-      <span className="muted">Zaškrtni strany v koalícii (spolu aspoň {need} poslancov) a vyber premiéra.</span>
+      <span className="muted">{t('Zaškrtni strany v koalícii (spolu aspoň {n} {n|poslanca|poslancov}) a vyber premiéra.', { n: need })}</span>
       {cs.order.map((id) => {
         const p = byId(g, id);
         if (p.eliminated) return null;
@@ -1512,11 +1550,11 @@ function ProposeDialog({ g, me, need, act }: { g: PlayerView; me: PublicPlayer; 
                 onChange={(e) => setMembers((cur) => (e.target.checked ? [...cur, id] : cur.filter((x) => x !== id)))}
               />
               <PlayerChip p={p} players={g.players} me={g.me} />
-              <span className="muted">{poslanci(p.seats)}</span>
+              <span className="muted">{t('{n} {n|poslanec|poslanci|poslancov}', { n: p.seats })}</span>
             </label>
             <label className="row muted" style={{ cursor: 'pointer' }}>
               <input type="radio" name="premier" checked={premier === id} disabled={!members.includes(id)} onChange={() => setPremier(id)} />
-              premiér
+              {t('premiér')}
             </label>
           </div>
         );
@@ -1526,10 +1564,10 @@ function ProposeDialog({ g, me, need, act }: { g: PlayerView; me: PublicPlayer; 
 }
 
 function VoteCard({ yes, onClick }: { yes: boolean; onClick: () => void }) {
+  const t = useT();
   return (
-    <button className="vote-card selectable" onClick={onClick} aria-label={yes ? 'Áno' : 'Nie'}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} width={283} height={400} alt="" />
+    <button className="vote-card selectable" onClick={onClick} aria-label={yes ? t('Áno') : t('Nie')}>
+      <Pic src={yes ? '/ui/ano.webp' : '/ui/nie.webp'} alt="" />
     </button>
   );
 }
@@ -1550,6 +1588,7 @@ const lightDir = (cardId: string) => {
 };
 
 function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | null; act: Act; acting: Map<string, string> }) {
+  const t = useT();
   const gov = g.gov!;
   const promises = Object.values(gov.promises);
   const placedCount = (pid: string) =>
@@ -1591,12 +1630,12 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                 <div className="gov-owner">
                   <PlayerChip p={owner} players={g.players} me={g.me} />
                   <span className="row" style={{ gap: 3 }}>
-                    {owner.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>PREMIÉR</span>}
-                    {owner.role && <span className="badge">{owner.role === 'coalition' ? 'KOALÍCIA' : 'OPOZÍCIA'}</span>}
+                    {owner.premier && <span className="badge" style={{ background: 'var(--blue)', color: '#fff' }}>{t('PREMIÉR')}</span>}
+                    {owner.role && <span className="badge">{owner.role === 'coalition' ? t('KOALÍCIA') : t('OPOZÍCIA')}</span>}
                   </span>
                   <span className="muted">
-                    {poslanci(owner.seats)}
-                    {phone && ` · ${owner.points} b.`}
+                    {t('{n} {n|poslanec|poslanci|poslancov}', { n: owner.seats })}
+                    {phone && ` · ${t('{n} b.', { n: owner.points })}`}
                   </span>
                 </div>
                 <div className="gov-cards">
@@ -1613,7 +1652,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                         <div className="slot-card">
                           <span
                             className="value-badge"
-                            title={`Hodnota sľubu: ${value} (toľko poslancov treba na hlasovanie)`}
+                            title={t('Hodnota sľubu: {n} (toľko poslancov treba na hlasovanie)', { n: value })}
                             style={{ '--vc': valueColor(pr.cardId) } as React.CSSProperties}
                             data-light={lightDir(pr.cardId) ? '' : undefined}
                           >
@@ -1621,14 +1660,14 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                           </span>
                           <CardView id={pr.cardId} fill dim={pr.done}>
                           {pr.done ? (
-                            <span className="badge">SPLNENÝ</span>
+                            <span className="badge">{t('SPLNENÝ')}</span>
                           ) : (
                             <>
                               {Object.entries(pr.staff).flatMap(([pid, n]) =>
                                 Array.from({ length: n }, (_, k) => <Figure key={pid + k} color={playerColor(g.players, pid)} size="30%" />),
                               )}
                               {pending.map((r) => (
-                                <span key={r.id} style={{ opacity: 0.45, width: '30%', display: 'flex' }} title="Čaká na súhlas majiteľa">
+                                <span key={r.id} style={{ opacity: 0.45, width: '30%', display: 'flex' }} title={t('Čaká na súhlas majiteľa')}>
                                   <Figure color={playerColor(g.players, r.from)} size="100%" />
                                 </span>
                               ))}
@@ -1637,13 +1676,13 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                           </CardView>
                         </div>
                         {hit.length > 0 && (
-                          <span className="badge hit-badge" title={hit.map((h) => `${byId(g, h.by).name}: odstránený poslanec hráča ${byId(g, h.target).name}`).join(', ')}>
-                            {hit.some((h) => h.blocked) ? 'ZABLOKOVANÝ' : `−${hit.length} poslanec`}
+                          <span className="badge hit-badge" title={hit.map((h) => t('{who}: odstránený poslanec hráča {whose}', { who: byId(g, h.by).name, whose: byId(g, h.target).name })).join(', ')}>
+                            {hit.some((h) => h.blocked) ? t('ZABLOKOVANÝ') : t('−{n} {n|poslanec|poslanci|poslancov}', { n: hit.length })}
                           </span>
                         )}
                         {!pr.done && (
                           <div className="slot-ctl">
-                            <span title="Poslanci na sľube / potrebných">
+                            <span title={t('Poslanci na sľube / potrebných')}>
                               {total}/{value}
                               {total >= value ? ' ✓' : ''}
                             </span>
@@ -1651,7 +1690,7 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                               <>
                                 <button
                                   disabled={myIdle <= 0 || myPending || refused}
-                                  title={refused ? 'Tvoja pomoc je tento rok odmietnutá' : owner.id === me.id ? 'Pridať poslanca' : 'Požiadať o pridanie poslanca'}
+                                  title={refused ? t('Tvoja pomoc je tento rok odmietnutá') : owner.id === me.id ? t('Pridať poslanca') : t('Požiadať o pridanie poslanca')}
                                   onClick={() => act({ type: 'place', cardId: pr.cardId })}
                                 >
                                   +
@@ -1676,11 +1715,11 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
                             <Figure key={k} color={playerColor(g.players, owner.id)} size="30%" />
                           ))}
                         </CardView>
-                        <div className="slot-ctl muted">opozičná aktivita</div>
+                        <div className="slot-ctl muted">{t('opozičná aktivita')}</div>
                       </div>
                     )
                   )}
-                  {!list.length && !opp && !showOppControls && <span className="muted" style={{ alignSelf: 'center' }}>Žiadne vyložené sľuby.</span>}
+                  {!list.length && !opp && !showOppControls && <span className="muted" style={{ alignSelf: 'center' }}>{t('Žiadne vyložené sľuby.')}</span>}
                 </div>
               </div>
             );
@@ -1688,22 +1727,25 @@ function Government({ g, me, act, acting }: { g: PlayerView; me: PublicPlayer | 
       </div>
 
       {dialogs && myRequests.length > 0 && (
-        <Modal title="Žiadosť o pomoc so sľubom" minimizable aside={<Timer small />}>
-          <span className="muted">Ak prijmeš, poslanec zostane na tvojom sľube. Odmietnutý hráč ťa o tento sľub tento rok už nepožiada.</span>
+        <Modal title={t('Žiadosť o pomoc so sľubom')} minimizable aside={<Timer small />}>
+          <span className="muted">{t('Ak prijmeš, poslanec zostane na tvojom sľube. Odmietnutý hráč ťa o tento sľub tento rok už nepožiada.')}</span>
           {myRequests.map((r) => (
             <div key={r.id} className="row" style={{ justifyContent: 'space-between' }}>
               <span className="row">
                 <CardView id={r.cardId} width={56} />
                 <span>
-                  <PlayerChip p={byId(g, r.from)} players={g.players} me={g.me} /> chce dať poslanca na <strong>{CARD_BY_ID[r.cardId]?.name}</strong>
+                  {t.rich('{who} chce dať poslanca na {card}', {
+                    who: <PlayerChip p={byId(g, r.from)} players={g.players} me={g.me} />,
+                    card: <strong>{t(cardName(r.cardId))}</strong>,
+                  })}
                 </span>
               </span>
               <span className="row">
                 <button className="ok" onClick={() => act({ type: 'respond', requestId: r.id, accept: true })}>
-                  Prijať
+                  {t('Prijať')}
                 </button>
                 <button className="danger" onClick={() => act({ type: 'respond', requestId: r.id, accept: false })}>
-                  Odmietnuť
+                  {t('Odmietnuť')}
                 </button>
               </span>
             </div>
@@ -1729,6 +1771,7 @@ function briefingRule(k: number, a: number): string {
 }
 
 function BriefingStage({ g }: { g: PlayerView }) {
+  const t = useT();
   const gov = g.gov!;
   const revealed = Object.entries(gov.revealed ?? {});
   const br = gov.briefing && gov.briefing.year === gov.year ? gov.briefing : null;
@@ -1736,9 +1779,9 @@ function BriefingStage({ g }: { g: PlayerView }) {
   return (
     <div className="panel briefing-stage">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3 style={{ margin: 0 }}>Tlačový brífing · rok {gov.year}</h3>
+        <h3 style={{ margin: 0 }}>{t('Tlačový brífing · rok {year}', { year: gov.year })}</h3>
         <span className="muted" style={{ fontSize: 12 }}>
-          {briefingRule(k, revealed.length - k)}
+          {t(briefingRule(k, revealed.length - k))}
         </span>
       </div>
       <div className={`brief-items${revealed.length > 2 ? ' many' : ''}`}>
@@ -1756,21 +1799,21 @@ function BriefingStage({ g }: { g: PlayerView }) {
               <div className="col" style={{ gap: 4, minWidth: 0 }}>
                 <PlayerChip p={byId(g, pid)} players={g.players} me={g.me} />
                 <span>
-                  <strong>{o.card === 'kritika' ? 'Kritika' : 'Antikampaň'}</strong> · {o.count} posl.
+                  <strong>{o.card === 'kritika' ? t('Kritika') : t('Antikampaň')}</strong> · {t('{n} posl.', { n: o.count })}
                 </span>
-                <strong className={pts ? 'gain' : 'muted'}>{pts ? `+${pts} b.` : 'bez bodov'}</strong>
-                {choosing && <span className="muted">Vyberá, koho poslanca odstráni…</span>}
+                <strong className={pts ? 'gain' : 'muted'}>{pts ? t('+{n} b.', { n: pts }) : t('bez bodov')}</strong>
+                {choosing && <span className="muted">{t('Vyberá, koho poslanca odstráni…')}</span>}
                 {removals.map((r, i) => (
                   <span key={i} className="removal">
                     <CardView id={r.cardId} width={40} />
                     <span>
-                      −1 poslanec: <strong>{byId(g, r.target).name}</strong>, sľub <strong>{CARD_BY_ID[r.cardId]?.name}</strong>
-                      {r.blocked && <span className="badge hit-badge">ZABLOKOVANÝ</span>}
+                      {t.rich('−1 poslanec: {whose}, sľub {card}', { whose: <strong>{byId(g, r.target).name}</strong>, card: <strong>{t(cardName(r.cardId))}</strong> })}
+                      {r.blocked && <span className="badge hit-badge">{t('ZABLOKOVANÝ')}</span>}
                     </span>
                   </span>
                 ))}
                 {o.card === 'kritika' && !choosing && !removals.length && br && (
-                  <span className="muted">Nikoho neodstraňuje.</span>
+                  <span className="muted">{t('Nikoho neodstraňuje.')}</span>
                 )}
               </div>
             </div>
@@ -1782,6 +1825,7 @@ function BriefingStage({ g }: { g: PlayerView }) {
 }
 
 function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | null; act: Act; myIdle: number }) {
+  const t = useT();
   const gov = g.gov!;
   const live = g.players.filter((p) => !p.eliminated);
   if (gov.step === 'committees')
@@ -1789,7 +1833,7 @@ function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | nu
       <>
         {me ? (
           <span className="row">
-            Tvoji poslanci: <strong>{me.seats}</strong> · voľní:
+            {t.rich('Tvoji poslanci: {n}', { n: <strong>{me.seats}</strong> })} · {t('voľní:')}
             {Array.from({ length: Math.max(myIdle, 0) }, (_, k) => (
               <Figure key={k} color={playerColor(g.players, me.id)} size={20} />
             ))}
@@ -1799,18 +1843,18 @@ function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | nu
           <span />
         )}
         <span className="muted strip-hint" style={{ fontSize: 12 }}>
-          + pridá poslanca, − ho vráti. Na cudzí sľub so súhlasom majiteľa.
+          {t('+ pridá poslanca, − ho vráti. Na cudzí sľub so súhlasom majiteľa.')}
         </span>
         {me && (
           <span className="row">
             <span className="muted">
-              Pripravení: {gov.ready.length}/{live.length}
+              {t('Pripravení: {ready}/{n}', { ready: gov.ready.length, n: live.length })}
             </span>
             <button
               className={gov.ready.includes(me.id) ? '' : 'primary'}
               onClick={() => act({ type: 'ready', ready: !gov.ready.includes(me.id) })}
             >
-              {gov.ready.includes(me.id) ? 'Ešte nie som hotový' : 'Hotovo'}
+              {gov.ready.includes(me.id) ? t('Ešte chcem meniť') : t('Hotovo')}
             </button>
           </span>
         )}
@@ -1820,14 +1864,14 @@ function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | nu
     const premier = live.find((p) => p.premier);
     return (
       <span className="row">
-        <strong>Na hlasovanie:</strong>
+        <strong>{t('Na hlasovanie:')}</strong>
         {gov.agenda.map((id, i) => (
           <span key={id} className="row" style={{ gap: 4 }}>
             {i + 1}. <CardView id={id} width={36} />
           </span>
         ))}
-        {!gov.agenda.length && <span className="muted">Žiadny sľub nie je pripravený.</span>}
-        <span className="muted">Poradie určuje premiér {premier?.name}. Ešte môžete diskutovať.</span>
+        {!gov.agenda.length && <span className="muted">{t('Žiadny sľub nie je pripravený.')}</span>}
+        <span className="muted">{t('Poradie určuje premiér: {who}. Ešte môžete diskutovať.', { who: premier?.name ?? '' })}</span>
       </span>
     );
   }
@@ -1835,22 +1879,23 @@ function GovStrip({ g, me, act, myIdle }: { g: PlayerView; me: PublicPlayer | nu
   return (
     <span className="row">
       <strong>
-        Hlasovanie {gov.voteIdx + 1}/{gov.agenda.length}:
+        {t('Hlasovanie {i}/{n}', { i: gov.voteIdx + 1, n: gov.agenda.length })}:
       </strong>
       {id && (
         <>
           <CardView id={id} width={36} />
           <span>
-            {CARD_BY_ID[id]?.name} ({byId(g, gov.promises[id]!.owner).name})
+            {t(cardName(id))} ({byId(g, gov.promises[id]!.owner).name})
           </span>
         </>
       )}
-      <span className="muted">Hlasovali: {gov.voted.map((v) => byId(g, v).name).join(', ') || '—'}</span>
+      <span className="muted">{t('Hlasovali: {who}', { who: gov.voted.map((v) => byId(g, v).name).join(', ') || '—' })}</span>
     </span>
   );
 }
 
 function OppControls({ g, me, idle, act }: { g: PlayerView; me: PublicPlayer; idle: number; act: Act }) {
+  const t = useT();
   const cur = g.gov!.opp[me.id];
   const [card, setCard] = useState<'kritika' | 'antikampan'>(cur?.card ?? 'antikampan');
   const count = cur?.count ?? 0;
@@ -1865,7 +1910,7 @@ function OppControls({ g, me, idle, act }: { g: PlayerView; me: PublicPlayer; id
       </CardView>
       <div className="slot-ctl">
         <button
-          title={`Prepnúť na ${card === 'kritika' ? 'Antikampaň' : 'Konštruktívnu kritiku'}`}
+          title={card === 'kritika' ? t('Prepnúť na Antikampaň') : t('Prepnúť na Konštruktívnu kritiku')}
           onClick={() => {
             const next = card === 'kritika' ? 'antikampan' : 'kritika';
             setCard(next);
@@ -1887,6 +1932,7 @@ function OppControls({ g, me, idle, act }: { g: PlayerView; me: PublicPlayer; id
 }
 
 function CriticizeDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+  const t = useT();
   const gov = g.gov!;
   if (!me || !gov.pendingRemovals.includes(me.id)) return null;
   const targets = Object.values(gov.promises).flatMap((pr) =>
@@ -1894,26 +1940,27 @@ function CriticizeDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | nul
   );
   return (
     <Modal
-      title="Konštruktívna kritika"
+      title={t('Konštruktívna kritika')}
       minimizable
       aside={<Timer small />}
-      footer={<button onClick={() => act({ type: 'skipCriticize' })}>Neodstrániť nikoho</button>}
+      footer={<button onClick={() => act({ type: 'skipCriticize' })}>{t('Neodstrániť nikoho')}</button>}
     >
-      <span>Môžeš odstrániť 1 poslanca iného hráča z pripravovaného sľubu.</span>
+      <span>{t('Môžeš odstrániť 1 poslanca iného hráča z pripravovaného sľubu.')}</span>
       <div className="pick-list">
-        {targets.map((t) => (
-          <button key={t.cardId + t.target} className="pick-player" onClick={() => act({ type: 'criticize', ...t })}>
-            <Figure color={playerColor(g.players, t.target)} size={22} />
-            {byId(g, t.target).name} · {CARD_BY_ID[t.cardId]?.name}
+        {targets.map((mp) => (
+          <button key={mp.cardId + mp.target} className="pick-player" onClick={() => act({ type: 'criticize', ...mp })}>
+            <Figure color={playerColor(g.players, mp.target)} size={22} />
+            {byId(g, mp.target).name} · {t(cardName(mp.cardId))}
           </button>
         ))}
-        {!targets.length && <span className="muted">Nie je koho odstrániť.</span>}
+        {!targets.length && <span className="muted">{t('Nie je koho odstrániť.')}</span>}
       </div>
     </Modal>
   );
 }
 
 function CaucusDialog({ g, act }: { g: PlayerView; act: Act }) {
+  const t = useT();
   const gov = g.gov!;
   const [order, setOrder] = useState(gov.agenda);
   useEffect(() => setOrder((o) => (sameCards(o, gov.agenda) ? o : gov.agenda)), [gov.agenda]);
@@ -1927,17 +1974,17 @@ function CaucusDialog({ g, act }: { g: PlayerView; act: Act }) {
     });
   return (
     <Modal
-      title="Urči poradie hlasovania"
+      title={t('Urči poradie hlasovania')}
       minimizable
       wide
       aside={<Timer small />}
       footer={
         <button className="primary" onClick={() => act({ type: 'order', cardIds: order })}>
-          Potvrdiť poradie
+          {t('Potvrdiť poradie')}
         </button>
       }
     >
-      <span className="muted">Ako premiér určuješ, v akom poradí sa bude o sľuboch hlasovať.</span>
+      <span className="muted">{t('Ako premiér určuješ, v akom poradí sa bude o sľuboch hlasovať.')}</span>
       <div className="row" style={{ alignItems: 'flex-start' }}>
         {order.map((id, i) => (
           <div key={id} className="col" style={{ alignItems: 'center' }}>
@@ -1962,6 +2009,7 @@ function CaucusDialog({ g, act }: { g: PlayerView; act: Act }) {
 }
 
 function VoteDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; act: Act }) {
+  const t = useT();
   const gov = g.gov!;
   const id = gov.agenda[gov.voteIdx];
   if (!id || !me || me.eliminated || gov.voted.includes(me.id)) return null;
@@ -1969,21 +2017,21 @@ function VoteDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; ac
   const owner = byId(g, pr.owner);
   const c = CARD_BY_ID[id];
   return (
-    <Modal title={`Hlasovanie ${gov.voteIdx + 1}/${gov.agenda.length}`} minimizable aside={<Timer small />} key={id}>
+    <Modal title={t('Hlasovanie {i}/{n}', { i: gov.voteIdx + 1, n: gov.agenda.length })} minimizable aside={<Timer small />} key={id}>
       <div className="card-dialog">
         <CardView id={id} zoom={false} />
         <div className="col">
-          <h3 style={{ margin: 0 }}>{c?.name}</h3>
+          <h3 style={{ margin: 0 }}>{t(cardName(id))}</h3>
           <span>
-            Sľub hráča <PlayerChip p={owner} players={g.players} me={g.me} /> · hodnota {c?.value ?? 1}
+            {t.rich('Sľub hráča {whose} · hodnota {n}', { whose: <PlayerChip p={owner} players={g.players} me={g.me} />, n: c?.value ?? 1 })}
           </span>
           <span className="row" style={{ gap: 2 }}>
-            Na sľube:
+            {t('Na sľube:')}
             {Object.entries(pr.staff).flatMap(([pid, n]) =>
               Array.from({ length: n }, (_, k) => <Figure key={pid + k} color={playerColor(g.players, pid)} size={22} />),
             )}
           </span>
-          <span className="muted">Hlasovali: {gov.voted.map((v) => byId(g, v).name).join(', ') || '—'}</span>
+          <span className="muted">{t('Hlasovali: {who}', { who: gov.voted.map((v) => byId(g, v).name).join(', ') || '—' })}</span>
         </div>
       </div>
       <div className="vote-cards">
@@ -1995,15 +2043,16 @@ function VoteDialog({ g, me, act }: { g: PlayerView; me: PublicPlayer | null; ac
 }
 
 function Ended({ g, onLobby }: { g: PlayerView; onLobby: (() => Promise<void>) | null }) {
+  const t = useT();
   const sorted = g.players.slice().sort((a, b) => b.points - a.points);
   const [busy, setBusy] = useState(false);
   return (
     <div className="panel center-panel" style={{ justifyContent: 'center', alignItems: 'center' }}>
-      <h2>Výsledné poradie</h2>
+      <h2>{t('Výsledné poradie')}</h2>
       {sorted.map((p, i) => (
         <div key={p.id} className="row" style={{ fontSize: 24 }}>
-          {i + 1}. <PlayerChip p={p} players={g.players} me={g.me} /> <strong>{p.points} b.</strong>
-          {g.winners.includes(p.id) && <span className="badge">VÍŤAZ</span>}
+          {i + 1}. <PlayerChip p={p} players={g.players} me={g.me} /> <strong>{t('{n} b.', { n: p.points })}</strong>
+          {g.winners.includes(p.id) && <span className="badge">{t('VÍŤAZ')}</span>}
         </div>
       ))}
       <div className="row" style={{ marginTop: 16 }}>
@@ -2017,11 +2066,11 @@ function Ended({ g, onLobby }: { g: PlayerView; onLobby: (() => Promise<void>) |
               setBusy(false);
             }}
           >
-            Späť do lobby (rovnakí hráči)
+            {t('Späť do lobby (rovnakí hráči)')}
           </button>
         )}
         <Link className="button" href="/">
-          Hlavná stránka
+          {t('Hlavná stránka')}
         </Link>
       </div>
     </div>

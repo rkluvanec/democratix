@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from './api';
+import { useT } from './lang';
 import { playerColor } from './ui';
 
 export function BotBadge({ level }: { level: string }) {
+  const t = useT();
   return (
-    <span className="badge" style={{ background: '#3fd0d4', color: '#000' }} title="Hráča ovláda počítač">
-      BOT · {level.toUpperCase()}
+    <span className="badge" style={{ background: '#3fd0d4', color: '#000' }} title={t('Hráča ovláda počítač')}>
+      BOT · {t(level).toUpperCase()}
     </span>
   );
 }
@@ -28,6 +30,7 @@ export function Chat({
   /** Take the parent's remaining height (game screen) instead of a fixed one. */
   fill?: boolean;
 }) {
+  const t = useT();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -37,9 +40,9 @@ export function Chat({
   }, [last]);
   return (
     <div className={`panel col${fill ? ' fill-panel' : ''}`}>
-      <h3>Chat</h3>
+      <h3>{t('Chat')}</h3>
       <div ref={box} className="col" style={{ gap: 4, overflow: 'auto', fontSize: 13, ...(fill ? { flex: '1 1 0', minHeight: 0 } : { maxHeight: 260 }) }}>
-        {chat.length === 0 && <span className="muted">Zatiaľ ticho. Dohodnite sa na koalícii, hlasoch alebo pomoci.</span>}
+        {chat.length === 0 && <span className="muted">{t('Zatiaľ ticho. Dohodnite sa na koalícii, hlasoch alebo pomoci.')}</span>}
         {chat.map((m) => (
           <div key={m.id} style={{ overflowWrap: 'anywhere' }}>
             <strong style={{ color: playerColor(players, m.from) }}>{m.name}</strong>
@@ -53,10 +56,10 @@ export function Chat({
           style={{ flexWrap: 'nowrap' }}
           onSubmit={async (e) => {
             e.preventDefault();
-            const t = text.trim();
-            if (!t || busy) return;
+            const line = text.trim();
+            if (!line || busy) return;
             setBusy(true);
-            if (await send(t)) setText('');
+            if (await send(line)) setText('');
             setBusy(false);
           }}
         >
@@ -64,12 +67,12 @@ export function Chat({
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={300}
-            placeholder={disabled ?? 'Napíš správu…'}
+            placeholder={disabled ?? t('Napíš správu…')}
             disabled={!!disabled}
             style={{ flex: 1, minWidth: 0 }}
           />
           <button type="submit" disabled={!!disabled || busy || !text.trim()}>
-            Poslať
+            {t('Poslať')}
           </button>
         </form>
       )}

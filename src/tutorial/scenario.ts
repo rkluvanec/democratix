@@ -9,7 +9,7 @@ import { ORIENTATIONS, spectrum, type Dir } from '@/engine/orientations';
 import { nextRandom } from '@/engine/rng';
 import { YEARS, type GameState, type PlayerState } from '@/engine/state';
 import { STYLES, StrategyBot, goalDelta, ownerGain } from '@/engine/strategy';
-import { plural, poslanci } from '@/engine/text';
+import { list, msg, sk, type Msg, type Text } from '@/i18n/text';
 
 export const ME = 'me';
 const LUCIA = 'b';
@@ -40,10 +40,10 @@ type MoveOf = Move | ((s: GameState) => Move | null);
 export interface Step {
   id: string;
   chapter: number;
-  title: (s: GameState) => string;
-  body: (s: GameState) => string[];
+  title: (s: GameState) => Text;
+  body: (s: GameState) => Text[];
   /** What the player should do now (action steps). */
-  task?: (s: GameState) => string;
+  task?: (s: GameState) => Text;
   /** CSS selector of the part of the table the text talks about; ' | ' separates alternatives (computer | phone). */
   target?: string;
   /**
@@ -69,7 +69,7 @@ export interface Step {
   enter?: MoveOf[];
   leave?: MoveOf[];
   /** Action step: what is allowed (true or the reason why not), when it is finished, and a suggested move. */
-  allow?: (a: Action, s: GameState) => true | string;
+  allow?: (a: Action, s: GameState) => true | Text;
   done?: (s: GameState) => boolean;
   auto?: (s: GameState) => Action;
   /** Only this card and these cells can be clicked. */
@@ -113,11 +113,12 @@ export const newTutorialGame = (now: number): GameState => {
 
 const pl = (s: GameState, id: string): PlayerState => s.players.find((p) => p.id === id)!;
 const seats = (s: GameState, id: string) => pl(s, id).seats;
-const first = (s: GameState, id: string) => (id === ME ? 'ty' : pl(s, id).name.split(' ')[0]!);
-const cardName = (id: string) => CARD_BY_ID[id]!.name;
+const first = (s: GameState, id: string) => (id === ME ? msg('ty') : pl(s, id).name.split(' ')[0]!);
+const cardName = (id: string) => msg(CARD_BY_ID[id]!.name);
 const value = (id: string) => CARD_BY_ID[id]!.value ?? 1;
 const total = (staff: Record<string, number>) => Object.values(staff).reduce((a, b) => a + b, 0);
-const bodov = (n: number) => `${n} ${plural(n, 'bod', 'body', 'bodov')}`;
+const bodov = (n: number) => msg('{n} {n|bod|body|bodov}', { n });
+const poslanci = (n: number) => msg('{n} {n|poslanec|poslanci|poslancov}', { n });
 
 /** Deals the prepared cards; the player starts. */
 function stack(s: GameState) {
@@ -129,7 +130,8 @@ function stack(s: GameState) {
     p.deck = cards.slice(4);
   }
   s.campaign!.current = 0;
-  s.log[s.log.length - 1]!.msg = `Predvolebná kampaň začína. Na ťahu: ${s.players[0]!.name}`;
+  const text = msg('Predvolebná kampaň začína. Na ťahu: {who}', { who: s.players[0]!.name });
+  Object.assign(s.log[s.log.length - 1]!, { msg: sk(text), text });
 }
 
 const cell = (r: number, c: number) => r * 5 + c;
@@ -194,49 +196,62 @@ export function setRoles(s: GameState, me: 'coalition' | 'opposition') {
 /** Moves that change nothing on the table: they happen along with the next visible one. */
 const quiet = (m: Move) => 'by' in m && (m.action.type === 'ready' || m.action.type === 'vote');
 
-const poslanca = (of: string) => `${OF[of]![1]} poslanca`;
 /** End of a sentence about a new poslanec: how far the promise is. */
-function staffed(s: GameState, cardId: string): string {
+function staffed(s: GameState, cardId: string): Msg {
   const n = total(s.gov!.promises[cardId]!.staff);
-  return ` (${n} z ${value(cardId)}${n >= value(cardId) ? ', pripravený' : ''}).`;
+  return msg(n >= value(cardId) ? '({n} z {value}, pripravený)' : '({n} z {value})', { n, value: value(cardId) });
 }
+/** "Luciin", "Luciinho"… (see OF) */
+const of = (id: string, form: 0 | 1 | 2) => msg(OF[id]![form]);
 
-const offerText = (owner: string, cardId: string) => `ponúka poslanca na ${OF[owner]![0]} sľub ${cardName(cardId)}.`;
+const offerText = (owner: string, cardId: string) => msg('ponúka poslanca na {whose} sľub {card}.', { whose: of(owner, 0), card: cardName(cardId) });
 /** Has this rival already offered help this year? */
 const offered = (s: GameState, by: string) =>
   [...s.gov!.requests, ...(s.gov!.rejected ?? [])].some((r) => r.from === by) ||
   Object.values(s.gov!.promises).some((pr) => pr.owner !== by && (pr.staff[by] ?? 0) > (pr.yearStart[by] ?? 0));
 
 /** A rival's move and the reason or consequence, without the subject; null = nothing to say. */
-function explain(s: GameState, by: string, a: Action, after: GameState): string | null {
+function explain(s: GameState, by: string, a: Action, after: GameState): Text | null {
   const g = s.gov;
   if (!g) return null;
   switch (a.type) {
     case 'place': {
       const { owner } = g.promises[a.cardId]!;
       const name = cardName(a.cardId);
-      if (owner === by) return `pridáva poslanca na sľub ${name}${staffed(after, a.cardId)}`;
+      if (owner === by) return msg('pridáva poslanca na sľub {card} {state}.', { card: name, state: staffed(after, a.cardId) });
       const partner = pl(s, by).role === 'coalition' && pl(s, owner).role === 'coalition';
-      const why = goalDelta(pl(s, by), a.cardId) > 0 ? ' Keď prejde, získa body aj táto strana.' : partner ? ' Pomáha tak partnerovi.' : offered(s, by) ? '' : ' Za pomoc môže čakať protislužbu.';
-      return offerText(owner, a.cardId) + why;
+      const why = goalDelta(pl(s, by), a.cardId) > 0 ? 'Keď prejde, získa body aj táto strana.' : partner ? 'Pomáha tak partnerovi.' : offered(s, by) ? '' : 'Za pomoc môže čakať protislužbu.';
+      return why ? msg('{a} {b}', { a: offerText(owner, a.cardId), b: msg(why) }) : offerText(owner, a.cardId);
     }
     case 'unplace':
-      return `berie späť poslanca zo sľubu ${cardName(a.cardId)}.`;
+      return msg('berie späť poslanca zo sľubu {card}.', { card: cardName(a.cardId) });
     case 'respond': {
       const { from, cardId } = g.requests.find((r) => r.id === a.requestId)!;
-      return a.accept
-        ? `prijíma ${poslanca(from)} na sľub ${cardName(cardId)}${staffed(after, cardId)}`
-        : `odmieta ${poslanca(from)} na sľube ${cardName(cardId)}.${g.year < YEARS ? ' Znova sa dá ponúknuť až o rok.' : ''}`;
+      const who = { whose: of(from, 1), card: cardName(cardId) };
+      if (a.accept) return msg('prijíma {whose} poslanca na sľub {card} {state}.', { ...who, state: staffed(after, cardId) });
+      return msg(
+        g.year < YEARS
+          ? 'odmieta {whose} poslanca na sľube {card}. Znova sa dá ponúknuť až o rok.'
+          : 'odmieta {whose} poslanca na sľube {card}.',
+        who,
+      );
     }
     case 'setOpposition':
       return a.count
-        ? `kladie ${a.count} ${plural(a.count, 'poslanca', 'poslancov', 'poslancov')} na kartu opozície. Ktorá to je, sa ukáže až na brífingu.`
+        ? msg('kladie {n} {n|poslanca|poslancov} na kartu opozície. Ktorá to je, sa ukáže až na brífingu.', { n: a.count })
         : 'berie späť poslancov z karty opozície.';
     case 'criticize': {
       const { owner } = g.promises[a.cardId]!;
       const { blocked } = after.gov!.briefing!.removals.at(-1)!;
-      const from = owner === a.target ? 'zo' : `${owner === STEFAN ? 'zo' : 'z'} ${OF[owner]![1]}`;
-      return `odstraňuje ${poslanca(a.target)} ${from} sľubu ${cardName(a.cardId)}.${blocked ? ' Bol pripravený, ale tento rok sa o ňom hlasovať nebude.' : ''}`;
+      const removed =
+        owner === a.target
+          ? msg('odstraňuje {whose} poslanca zo sľubu {card}.', { whose: of(a.target, 1), card: cardName(a.cardId) })
+          : msg(owner === STEFAN ? 'odstraňuje {whose} poslanca zo {owner} sľubu {card}.' : 'odstraňuje {whose} poslanca z {owner} sľubu {card}.', {
+              whose: of(a.target, 1),
+              owner: of(owner, 1),
+              card: cardName(a.cardId),
+            });
+      return blocked ? msg('{a} {b}', { a: removed, b: msg('Bol pripravený, ale tento rok sa o ňom hlasovať nebude.') }) : removed;
     }
     case 'skipCriticize':
       return 'nikoho neodstraňuje.';
@@ -248,13 +263,18 @@ function explain(s: GameState, by: string, a: Action, after: GameState): string 
 }
 
 const orderText = (ids: string[]) =>
-  ids.length === 1 ? `dáva na hlasovanie jediný pripravený sľub: ${cardName(ids[0]!)}.` : `určuje poradie: ${ids.map((id, i) => `${i + 1}. ${cardName(id)}`).join(', ')}.`;
+  ids.length === 1
+    ? msg('dáva na hlasovanie jediný pripravený sľub: {card}.', { card: cardName(ids[0]!) })
+    : msg('určuje poradie: {cards}.', { cards: list(ids.map((id, i) => msg('{i}. {card}', { i: i + 1, card: cardName(id) }))) });
 
 /** A sentence of its own in the turn of `who`; other parties are named. */
-const sentence = (s: GameState, who: string | undefined, by: string, t: string) => (by === who ? t[0]!.toUpperCase() + t.slice(1) : `${first(s, by)} ${t}`);
+const sentence = (s: GameState, who: string | undefined, by: string, t: Text): Msg => {
+  const what = typeof t === 'string' ? msg(t) : t;
+  return by === who ? { ...what, up: true } : msg('{who} {what}', { who: first(s, by), what });
+};
 
 /** Why a rival adds nobody this year. */
-function idleText(s: GameState, by: string): string {
+function idleText(s: GameState, by: string): Text {
   const left = YEARS - s.gov!.year + 1;
   const open = Object.values(s.gov!.promises).filter((pr) => pr.owner === by && !pr.done && total(pr.staff) < value(pr.cardId));
   const inTime = open.filter((pr) => Math.min(seats(s, by), (pr.staff[by] ?? 0) + left) + total(pr.staff) - (pr.staff[by] ?? 0) >= value(pr.cardId));
@@ -268,11 +288,11 @@ function idleText(s: GameState, by: string): string {
         : !inTime.some((pr) => bot.wouldPass(s, pr))
           ? 'zvyšné vlastné sľuby by teraz v parlamente nezískali väčšinu'
           : '';
-  return `Tento rok nikoho nepridáva${why && `: ${why}`}.`;
+  return why ? msg('Tento rok nikoho nepridáva: {why}.', { why: msg(why) }) : 'Tento rok nikoho nepridáva.';
 }
 
 /** A rival's opposition card at the briefing: what it brought and why. */
-function oppText(s: GameState, by: string): string {
+function oppText(s: GameState, by: string): Text {
   const g = s.gov!;
   const cards = Object.values(g.revealed!);
   const other = cards.filter((o) => o.card === 'antikampan').length;
@@ -280,14 +300,24 @@ function oppText(s: GameState, by: string): string {
   const pts = g.briefing!.points[by] ?? 0;
   if (g.revealed![by]!.card === 'kritika')
     return pts
-      ? `hrá Kritiku: +${pts} b. Kritici sa zhodli, každý má bod za svojho poslanca na karte.`
-      : `hrá Kritiku bez bodov: ${other ? 'body z nej berie Antikampaň' : 'osamotená Kritika ich neprináša'}.`;
-  if (other > 1) return pts ? `hrá Antikampaň: +${pts} b. Nie je jediná, ráta sa jej preto iba Kritika.` : 'hrá Antikampaň bez bodov: Antikampane sa navzájom zrušili.';
-  return `hrá Antikampaň: +${pts} b. Má bod za každého poslanca na ${critics ? 'všetkých kartách opozície' : 'svojej karte'}.`;
+      ? msg('hrá Kritiku: +{n} b. Kritici sa zhodli, každý má bod za svojho poslanca na karte.', { n: pts })
+      : other
+        ? 'hrá Kritiku bez bodov: body z nej berie Antikampaň.'
+        : 'hrá Kritiku bez bodov: osamotená Kritika ich neprináša.';
+  if (other > 1)
+    return pts
+      ? msg('hrá Antikampaň: +{n} b. Nie je jediná, ráta sa jej preto iba Kritika.', { n: pts })
+      : 'hrá Antikampaň bez bodov: Antikampane sa navzájom zrušili.';
+  return msg(
+    critics
+      ? 'hrá Antikampaň: +{n} b. Má bod za každého poslanca na všetkých kartách opozície.'
+      : 'hrá Antikampaň: +{n} b. Má bod za každého poslanca na svojej karte.',
+    { n: pts },
+  );
 }
 
 /** How a rival voted on the last promise and why. */
-function ballotText(s: GameState, by: string): string {
+function ballotText(s: GameState, by: string): Text {
   const lv = s.gov!.lastVote!;
   const delta = goalDelta(pl(s, by), lv.cardId);
   const partner = pl(s, by).role === 'coalition' && pl(s, lv.owner).role === 'coalition';
@@ -305,7 +335,8 @@ function ballotText(s: GameState, by: string): string {
         ? 'tejto strane sľub body nedáva'
         : 'majiteľ sľubu by získal viac';
   const pts = lv.points?.[by] ?? 0;
-  return `${first(s, by)} hlasuje ${lv.votes[by] ? 'ÁNO' : 'NIE'}: ${why}${pts ? ` (${pts > 0 ? '+' : '−'}${Math.abs(pts)} b.)` : ''}.`;
+  const said = msg(lv.votes[by] ? '{who} hlasuje ÁNO: {why}' : '{who} hlasuje NIE: {why}', { who: first(s, by), why: msg(why) });
+  return pts ? msg(pts > 0 ? '{said} (+{n} b.).' : '{said} (−{n} b.).', { said, n: Math.abs(pts) }) : msg('{said}.', { said });
 }
 
 // ---------------------------------------------------------------------------
@@ -321,28 +352,28 @@ function onVote(s: GameState) {
   return { cardId, pr, v: value(cardId), delta: goalDelta(pl(s, ME), cardId), dir: DIR_ADJ[ORIENTATIONS[CARD_BY_ID[cardId]!.deck].dir] };
 }
 
-export function voteText(s: GameState): { title: string; body: string[]; task: string; yes: boolean } {
+export function voteText(s: GameState): { title: Text; body: Text[]; task: Text; yes: boolean } {
   const { cardId, pr, v, delta, dir } = onVote(s);
-  const title = `Hlasovanie: ${cardName(cardId)}`;
+  const title = msg('Hlasovanie: {card}', { card: cardName(cardId) });
   const owner = first(s, pr.owner);
   if (pr.owner === ME)
     return {
       title,
-      body: [`Tvoj vlastný sľub. Ak prejde, získaš ${ownerGain(pr)} b.: hodnota ${v} × ${poslanci(pr.staff[ME] ?? 0)}.`],
+      body: [msg('Tvoj vlastný sľub. Ak prejde, získaš {gain} b.: hodnota {value} × {mps}.', { gain: ownerGain(pr), value: v, mps: poslanci(pr.staff[ME] ?? 0) })],
       task: 'Hlasuj ÁNO.',
       yes: true,
     };
   if (delta > 0)
     return {
       title,
-      body: [`${dir} sľub je v tvojom cieli. Ak hlasuješ ÁNO a sľub prejde, získaš ${v} b. ${owner} získa ${ownerGain(pr)} b.`],
+      body: [msg('{dir} sľub je v tvojom cieli. Ak hlasuješ ÁNO a sľub prejde, získaš {value} b. {who} získa {gain} b.', { dir: msg(dir), value: v, who: owner, gain: ownerGain(pr) })],
       task: 'Hlasuj ÁNO.',
       yes: true,
     };
   if (delta < 0)
     return {
       title,
-      body: [`${dir} sľub je proti tvojmu cieľu. Hlas ÁNO ťa pri schválení stojí ${v} b. Hlas NIE ťa nestojí nič, ani keď sľub prejde.`],
+      body: [msg('{dir} sľub je proti tvojmu cieľu. Hlas ÁNO ťa pri schválení stojí {value} b. Hlas NIE ťa nestojí nič, ani keď sľub prejde.', { dir: msg(dir), value: v })],
       task: 'Hlasuj NIE.',
       yes: false,
     };
@@ -350,7 +381,7 @@ export function voteText(s: GameState): { title: string; body: string[]; task: s
   return {
     title,
     body: [
-      `Sivý sľub ti body nedá ani nevezme. Tvoje ÁNO pomôže iba majiteľovi (${owner}).`,
+      msg('Sivý sľub ti body nedá ani nevezme. Tvoje ÁNO pomôže iba majiteľovi ({who}).', { who: owner }),
       partner ? 'Partnerovi z koalície sa oplatí pomôcť, vráti ti to pri tvojich sľuboch.' : 'Za taký hlas si v online hre vypýtaj v chate protislužbu, ešte pred hlasovaním.',
     ],
     task: 'Hlasuj podľa seba.',
@@ -358,26 +389,26 @@ export function voteText(s: GameState): { title: string; body: string[]; task: s
   };
 }
 
-export function resultText(s: GameState): string[] {
+export function resultText(s: GameState): Text[] {
   const lv = s.gov!.lastVote!;
   const mine = lv.points?.[ME] ?? 0;
-  const out: string[] = [];
-  if (mine > 0) out.push(lv.owner === ME ? `Získavaš ${bodov(mine)} za vlastný splnený sľub.` : `Získavaš ${bodov(mine)}: tvoje ÁNO za sľub v tvojom smere.`);
-  else if (mine < 0) out.push(`Strácaš ${bodov(-mine)}: tvoje ÁNO za sľub proti tvojmu cieľu.`);
-  else out.push(`Sľub ${lv.passed ? 'prešiel' : 'neprešiel'}, tvoje body sa nemenia.`);
+  const out: Text[] = [];
+  if (mine > 0)
+    out.push(msg(lv.owner === ME ? 'Získavaš {points} za vlastný splnený sľub.' : 'Získavaš {points}: tvoje ÁNO za sľub v tvojom smere.', { points: bodov(mine) }));
+  else if (mine < 0) out.push(msg('Strácaš {points}: tvoje ÁNO za sľub proti tvojmu cieľu.', { points: bodov(-mine) }));
+  else out.push(lv.passed ? 'Sľub prešiel, tvoje body sa nemenia.' : 'Sľub neprešiel, tvoje body sa nemenia.');
   return [...out, ...RIVALS.filter((id) => id in lv.votes).map((id) => ballotText(s, id))];
 }
 
 /** Where the player's points came from (read from the game log). */
 export function pointSources(s: GameState) {
   const src = { seats: seats(s, ME), own: 0, votes: 0, opposition: 0 };
-  for (const { msg } of s.log) {
-    const m = /^Tvoja strana (získava|stráca) (\d+) b\. \((.*)\)$/.exec(msg);
-    if (!m) continue;
-    const n = (m[1] === 'stráca' ? -1 : 1) * Number(m[2]);
-    if (m[3]!.startsWith('splnený')) src.own += n;
-    else if (m[3]!.startsWith('hlas')) src.votes += n;
-    else src.opposition += n;
+  const [gain, lose] = ['{who} získava {n} b. ({why})', '{who} stráca {n} b. ({why})'];
+  for (const { text } of s.log) {
+    if (!text?.p || (text.k !== gain && text.k !== lose) || text.p.who !== pl(s, ME).name) continue;
+    const n = (text.k === lose ? -1 : 1) * Number(text.p.n);
+    const why = (text.p.why as Msg).k;
+    src[why === 'splnený sľub {card}' ? 'own' : why === 'hlas za {card}' ? 'votes' : 'opposition'] += n;
   }
   return src;
 }
@@ -387,11 +418,11 @@ export function pointSources(s: GameState) {
 // ---------------------------------------------------------------------------
 
 type Opts = Partial<Omit<Step, 'id' | 'chapter' | 'title' | 'body' | 'task'>>;
-type Text = string | ((s: GameState) => string);
-type Texts = string[] | ((s: GameState) => string[]);
-const text = (t: Text) => (typeof t === 'function' ? t : () => t);
+type Says = Text | ((s: GameState) => Text);
+type SaysAll = Text[] | ((s: GameState) => Text[]);
+const text = (t: Says) => (typeof t === 'function' ? t : () => t);
 
-const read = (chapter: number, id: string, title: Text, body: Texts, o: Opts = {}): Step => ({
+const read = (chapter: number, id: string, title: Says, body: SaysAll, o: Opts = {}): Step => ({
   id,
   chapter,
   title: text(title),
@@ -399,7 +430,7 @@ const read = (chapter: number, id: string, title: Text, body: Texts, o: Opts = {
   ...o,
 });
 type Doing = Opts & Required<Pick<Step, 'allow' | 'done' | 'auto'>>;
-const doIt = (chapter: number, id: string, title: Text, body: Texts, task: Text, o: Doing): Step => ({
+const doIt = (chapter: number, id: string, title: Says, body: SaysAll, task: Says, o: Doing): Step => ({
   ...read(chapter, id, title, body, { dialogs: true, ...o }),
   task: text(task),
 });
@@ -410,8 +441,8 @@ function playCard(cardId: string, auto: (s: GameState) => { cells?: number[]; ta
     card: cardId,
     target: `.hand [data-card="${cardId}"]`,
     allow: (a) => {
-      if (a.type !== 'play' || a.cardId !== cardId) return `V ukážke teraz zahraj kartu ${cardName(cardId)}.`;
-      if (target && a.target !== target) return `V ukážke vyber hráča ${PLAYERS.find((p) => p.id === target)!.name}.`;
+      if (a.type !== 'play' || a.cardId !== cardId) return msg('V ukážke teraz zahraj kartu {card}.', { card: cardName(cardId) });
+      if (target && a.target !== target) return msg('V ukážke vyber hráča {who}.', { who: PLAYERS.find((p) => p.id === target)!.name });
       return true;
     },
     done: (s) => !s.campaign || s.campaign.current !== 0,
@@ -429,7 +460,7 @@ const rowOf = (id: string) => ({ who: id, slow: true, target: `.gov-row[data-pla
 
 const VOTES = 6;
 /** Votes of one year: as many rounds as there are promises on the agenda. */
-function votes(chapter: number, year: number, extra: (i: number) => { vote?: string[]; result?: string[] }): Step[] {
+function votes(chapter: number, year: number, extra: (i: number) => { vote?: Text[]; result?: Text[] }): Step[] {
   return Array.from({ length: VOTES }, (_, i) => [
     doIt(
       chapter,
@@ -511,7 +542,7 @@ export const STEPS: Step[] = [
   ], { target: `.hand [data-card="${TAX}"]` }),
   doIt(1, 't1', 'Tvoj prvý ťah', [
     'Klikni na sľub a potom na 2 voľné políčka. Vyznačené sú tentoraz tie, kam dosiahne aj Nina. Uvidíš, čo to znamená.',
-  ], `Zahraj ${cardName(TAX)} a umiestni 2 voličov.`, {
+  ], msg('Zahraj {card} a umiestni 2 voličov.', { card: cardName(TAX) }), {
     ...playCard(TAX, (s) => ({ cells: overlap(s).slice(0, 2) })),
     cells: overlap,
   }),
@@ -542,7 +573,7 @@ export const STEPS: Step[] = [
   doIt(1, 't2', 'Vráť úder', [
     'Presviedčať vieš aj ty. Oplatí sa brať silnejšiemu súperovi a na políčkach, z ktorých ti voliča ťažko vezmú späť.',
     'Počet voličov na plániku sa presviedčaním nemení.',
-  ], `Zahraj ${cardName('individualisti-2')} a vyber 2 cudzích voličov.`, playCard('individualisti-2', (s) => ({ cells: rivalsInMine(s).slice(0, 2) }))),
+  ], msg('Zahraj {card} a vyber 2 cudzích voličov.', { card: cardName('individualisti-2') }), playCard('individualisti-2', (s) => ({ cells: rivalsInMine(s).slice(0, 2) }))),
   read(1, 'b2', 'Lucia hrá malý sľub', [
     'Sľub s hodnotou 1 nedáva žiadneho voliča. Načo je dobrý, uvidíš po voľbách.',
     'Lucia tak odkladá veľký sľub na neskôr a na plániku sa teraz nič nemení.',
@@ -579,7 +610,7 @@ export const STEPS: Step[] = [
   doIt(1, 't4', 'Stredný sľub', [
     'Sľub s hodnotou 2 ti dá 1 voliča. Vyber mu políčko, kam dosiahne čo najmenej súperov.',
     'V online hre máš na ťah 60 sekúnd. Kto nestihne, príde o náhodnú kartu z ruky.',
-  ], `Zahraj ${cardName(DOCTOR)} a umiestni 1 voliča.`, playCard(DOCTOR, (s) => ({ cells: freeOf(s, ME).slice(-1) }))),
+  ], msg('Zahraj {card} a umiestni 1 voliča.', { card: cardName(DOCTOR) }), playCard(DOCTOR, (s) => ({ cells: freeOf(s, ME).slice(-1) }))),
   read(1, 'b4', 'Lucia hrá stredný sľub', [
     'Sľub s hodnotou 2 dáva 1 voliča. Na plániku ich je už 12, kampaň sa blíži ku koncu.',
   ], { who: LUCIA, spot: true, enter: [play(LUCIA, 'umierneni-7', (s) => ({ cells: spots(s, LUCIA, 1, [cell(0, 3), cell(1, 2), cell(0, 4)]) }))] }),
@@ -593,11 +624,11 @@ export const STEPS: Step[] = [
   ], { who: NINA, spot: true, enter: [play(NINA, 'kolektivisti-8')] }),
   doIt(1, 't5', 'Posledný ťah kampane', [
     'Tentoraz môžeš kampaň ukončiť ty. Sľub s hodnotou 3 by ti dal 2 voličov, na plánik sa však zmestí už iba jeden.',
-  ], `Zahraj ${cardName(CHURCH)} a umiestni posledného voliča.`, playCard(CHURCH, (s) => ({ cells: freeOf(s, ME).slice(0, 1) }))),
+  ], msg('Zahraj {card} a umiestni posledného voliča.', { card: cardName(CHURCH) }), playCard(CHURCH, (s) => ({ cells: freeOf(s, ME).slice(0, 1) }))),
 
   // ------------------------------------------------------- 2 voľby a body
   read(2, 'election', 'Výsledky volieb', (s) => [
-    `Voliči sa zmenili na poslancov. Tvoja strana ich má ${seats(s, ME)}, a teda má aj ${bodov(seats(s, ME))}.`,
+    msg('Voliči sa zmenili na poslancov. Tvoja strana ich má {n}, a teda má aj {points}.', { n: seats(s, ME), points: bodov(seats(s, ME)) }),
     'Pri rovnosti je vyššie strana s menším počtom sľubov. Strana bez jediného poslanca z hry vypadáva.',
   ], { target: '.center-panel' }),
   read(2, 'goal', 'Teraz prídu na rad sľuby', [
@@ -631,7 +662,7 @@ export const STEPS: Step[] = [
     'Kritika odstráni poslanca zo sľubu súpera. Body dáva, iba keď ju zahrajú aspoň dve strany a nikto nezahrá Antikampaň.',
   ], { figure: { type: 'opposition' } }),
   doIt(3, 'propose', 'Navrhni koalíciu', (s) => [
-    `Partnera hľadaj medzi stranami s rovnakou farbou, ich sľuby prinášajú body aj tebe. S Luciou máš spoločnú pravicu a spolu máte ${poslanci(seats(s, ME) + seats(s, LUCIA))}.`,
+    msg('Partnera hľadaj medzi stranami s rovnakou farbou, ich sľuby prinášajú body aj tebe. S Luciou máš spoločnú pravicu a spolu máte {mps}.', { mps: poslanci(seats(s, ME) + seats(s, LUCIA)) }),
     'Premiér určuje poradie hlasovania o sľuboch. Nechaj túto výhodu svojej strane.',
   ], 'Zaškrtni Luciu, premiéra nechaj pri svojej strane a klikni na Navrhnúť.', {
     allow: (a) =>
@@ -664,9 +695,9 @@ export const STEPS: Step[] = [
   ], { target: `.gov-row[data-player="${ME}"]` }),
   doIt(4, 'place1', 'Najprv stredný sľub', [
     'Na sľube s hodnotou 2 stačia dvaja poslanci. Jedného dáš ty a s druhým ti môže niekto pomôcť.',
-  ], `Klikni na + pri sľube ${cardName(DOCTOR)}.`, {
+  ], msg('Klikni na + pri sľube {card}.', { card: cardName(DOCTOR) }), {
     target: slot(DOCTOR),
-    allow: (a) => (a.type === 'place' && a.cardId === DOCTOR ? true : `V ukážke pridaj poslanca na sľub ${cardName(DOCTOR)}.`),
+    allow: (a) => (a.type === 'place' && a.cardId === DOCTOR ? true : msg('V ukážke pridaj poslanca na sľub {card}.', { card: cardName(DOCTOR) })),
     done: (s) => (s.gov!.promises[DOCTOR]!.staff[ME] ?? 0) > 0,
     auto: () => ({ type: 'place', cardId: DOCTOR }),
   }),
@@ -693,9 +724,9 @@ export const STEPS: Step[] = [
   doIt(4, 'help-out', 'Pomôž aj ty', [
     'Rovnako môžeš pomôcť ty. Keď sľub v tvojom smere prejde rýchlejšie, skôr za svoje ÁNO získaš body.',
     'Figúrka je polopriehľadná, kým majiteľ nesúhlasí.',
-  ], `Klikni na + pri Luciinom sľube ${cardName(INSURANCE)}.`, {
+  ], msg('Klikni na + pri Luciinom sľube {card}.', { card: cardName(INSURANCE) }), {
     target: slot(INSURANCE),
-    allow: (a) => (a.type === 'place' && a.cardId === INSURANCE ? true : `V ukážke pridaj poslanca na sľub ${cardName(INSURANCE)}.`),
+    allow: (a) => (a.type === 'place' && a.cardId === INSURANCE ? true : msg('V ukážke pridaj poslanca na sľub {card}.', { card: cardName(INSURANCE) })),
     done: (s) => s.gov!.requests.some((r) => r.from === ME),
     auto: () => ({ type: 'place', cardId: INSURANCE }),
   }),
@@ -834,14 +865,14 @@ export const STEPS: Step[] = [
     const pts = br.points[ME] ?? 0;
     const hit = br.removals.find((r) => r.by === ME);
     return [
-      pts ? `Antikampaň ti priniesla ${bodov(pts)}.` : 'Osamotená Kritika body neprináša.',
+      pts ? msg('Antikampaň ti priniesla {points}.', { points: bodov(pts) }) : 'Osamotená Kritika body neprináša.',
       hit
-        ? `${hit.blocked ? 'Sľub' : 'Zo sľubu'} ${cardName(hit.cardId)} ${hit.blocked ? 'tento rok na hlasovanie nejde.' : 'odišiel jeden poslanec, súper ho musí o rok pridať znova.'}`
+        ? msg(hit.blocked ? 'Sľub {card} tento rok na hlasovanie nejde.' : 'Zo sľubu {card} odišiel jeden poslanec, súper ho musí o rok pridať znova.', { card: cardName(hit.cardId) })
         : 'Rozloženie sľubov sa nemení, hlasovať sa bude o všetkých hotových.',
     ];
   }, { target: '.briefing-stage', when: (s) => inYear(s, 2, 'briefing'), leave: [{ clock: true }] }),
   read(5, 'opp-caucus', 'Poradie určuje niekto iný', (s) => [
-    `Premiérom je teraz Lucia, a tak o poradí hlasovania nerozhoduješ. Lucia ${orderText(s.gov!.agenda)}`,
+    msg('Premiérom je teraz Lucia, a tak o poradí hlasovania nerozhoduješ. Lucia {what}', { what: orderText(s.gov!.agenda) }),
     'O hlasoch sa dá vyjednávať až do začiatku hlasovania.',
   ], {
     target: '.strip',
@@ -873,11 +904,11 @@ export interface Run {
   /** Moves of the current step that still have to happen. */
   queue: MoveOf[];
   /** Explanations of the rival's moves in the current step. */
-  lines: string[];
+  lines: Text[];
   /** The clock of the model game; every move has its own time. */
   t: number;
   /** Earlier steps, for going back. */
-  past: { s: GameState; i: number; lines: string[] }[];
+  past: { s: GameState; i: number; lines: Text[] }[];
   /** State when the current step was ready for the player. */
   start: GameState;
   /** Free years: a rival's turn that the player is watching. */
@@ -894,15 +925,17 @@ export function startRun(now: number): Run {
 export const stepOf = (r: Run): Step => STEPS[r.i]!;
 
 /** Adds the explanation of a move to the turn of `who`; the answer to an offer joins the line about the offer. */
-function addLine(lines: string[], s: GameState, who: string | undefined, m: Move, after: GameState): string[] {
+function addLine(lines: Text[], s: GameState, who: string | undefined, m: Move, after: GameState): Text[] {
   if (!('by' in m)) return lines;
   const { by, action: a } = m;
   if (a.type === 'respond' && by !== who) {
     const { cardId } = s.gov!.requests.find((r) => r.id === a.requestId)!;
     const offer = sentence(s, by, by, offerText(by, cardId));
-    const i = lines.findIndex((l) => l.startsWith(offer));
-    const answer = `${first(s, by)} ho ${a.accept ? `prijíma${staffed(after, cardId)}` : 'odmieta.'}`;
-    if (i >= 0) return lines.map((l, k) => (k === i ? `${l} ${answer}` : l));
+    const i = lines.findIndex((l) => sk(l).startsWith(sk(offer)));
+    const answer = a.accept
+      ? msg('{who} ho prijíma {state}.', { who: first(s, by), state: staffed(after, cardId) })
+      : msg('{who} ho odmieta.', { who: first(s, by) });
+    if (i >= 0) return lines.map((l, k) => (k === i ? msg('{a} {b}', { a: typeof l === 'string' ? msg(l) : l, b: answer }) : l));
   }
   const t = explain(s, by, a, after);
   return t ? [...lines, sentence(s, who, by, t)] : lines;
@@ -928,11 +961,11 @@ export function flush(r: Run, whole = false): Run {
 }
 
 /** Text of the current step: while a rival is on turn only what already happened, then also the explanation. */
-export function textOf(r: Run): { title: string; lines: string[]; body: string[] } {
+export function textOf(r: Run): { title: Text; lines: Text[]; body: Text[] } {
   const st = stepOf(r);
   const title = st.title(r.s);
   if (!r.queue.length) return { title, lines: st.who && st.slow && !r.lines.length ? [idleText(r.s, st.who)] : r.lines, body: st.body(r.s) };
-  if (st.spot && st.who) return { title: `Na ťahu: ${first(r.s, st.who)}`, lines: [], body: ['Sleduj, akú kartu zahrá.'] };
+  if (st.spot && st.who) return { title: msg('Na ťahu: {who}', { who: first(r.s, st.who) }), lines: [], body: ['Sleduj, akú kartu zahrá.'] };
   return { title, lines: r.lines, body: r.lines.length ? [] : [st.wait ?? 'Sleduj zvýraznený riadok.'] };
 }
 
@@ -962,7 +995,7 @@ export function move(r: Run, m: Move): Run {
 }
 
 /** The player's action in an action step: a refusal text, or the run after it. */
-export function act(r: Run, a: Action): Run | string {
+export function act(r: Run, a: Action): Run | Text {
   const st = stepOf(r);
   if (!st.allow || r.queue.length) return 'Pokračuj tlačidlom Ďalej.';
   const ok = st.allow(a, r.s);
@@ -1006,8 +1039,8 @@ export function playToEnd(s: GameState, now: number): GameState {
 /** What a rival (or the opposition at the briefing) does, move by move; it stays until the player has read it. */
 export interface Turn {
   by: string | null;
-  title: string;
-  lines: string[];
+  title: Text;
+  lines: Text[];
   over: boolean;
   /** Part of the table it is about. */
   target: string;
@@ -1029,12 +1062,12 @@ export function openTurn(run: Run): Run {
   while (!r.turn && r.s.phase === 'government') {
     const { s } = r;
     const g = s.gov!;
-    const year = `Rok ${g.year}: `;
+    const inThisYear = (what: Text) => msg('Rok {year}: {what}', { year: g.year, what: typeof what === 'string' ? msg(what) : what });
     if (g.step === 'briefing' && r.told !== g.year) {
       r = { ...r, told: g.year };
       const cards = RIVALS.filter((id) => g.revealed?.[id]);
       if (cards.length)
-        return { ...r, turn: { by: null, title: `${year}tlačový brífing`, lines: cards.map((id) => `${first(s, id)} ${oppText(s, id)}`), over: true, target: '.briefing-stage' } };
+        return { ...r, turn: { by: null, title: inThisYear('tlačový brífing'), lines: cards.map((id) => sentence(s, undefined, id, oppText(s, id))), over: true, target: '.briefing-stage' } };
     }
     const m = easyMove(s);
     if (!m) return r;
@@ -1046,11 +1079,11 @@ export function openTurn(run: Run): Run {
     const name = first(s, by);
     const [title, target] =
       a.type === 'order'
-        ? [`Poradie určuje ${name}`, '.strip']
+        ? [msg('Poradie určuje {who}', { who: name }), '.strip']
         : g.step === 'briefing'
-          ? [`${name} vyberá poslanca`, '.briefing-stage']
-          : [g.ready.includes(by) ? `${name} odpovedá na ponuku` : `${name} rozdeľuje poslancov`, `.gov-row[data-player="${by}"]`];
-    return { ...r, turn: { by, title: year + title, lines: [], over: false, target } };
+          ? [msg('{who} vyberá poslanca', { who: name }), '.briefing-stage']
+          : [msg(g.ready.includes(by) ? '{who} odpovedá na ponuku' : '{who} rozdeľuje poslancov', { who: name }), `.gov-row[data-player="${by}"]`];
+    return { ...r, turn: { by, title: inThisYear(title), lines: [], over: false, target } };
   }
   return r;
 }
@@ -1106,15 +1139,15 @@ export const waitsForClock = (s: GameState): boolean =>
   ((s.gov!.step === 'briefing' && !s.gov!.pendingRemovals.length) || s.gov!.step === 'result' || (s.gov!.step === 'caucus' && !s.gov!.agenda.length));
 
 /** Advice during the free years. */
-export function hint(s: GameState): { title: string; body: string[] } {
+export function hint(s: GameState): { title: Text; body: Text[] } {
   const p = pl(s, ME);
   if (s.phase === 'ended') {
     const place = s.players.filter((x) => x.points > p.points).length + 1;
     const src = pointSources(s);
     return {
-      title: place === 1 ? 'Koniec hry: vyhrávaš!' : `Koniec hry: ${place}. miesto`,
+      title: place === 1 ? 'Koniec hry: vyhrávaš!' : msg('Koniec hry: {n}. miesto', { n: place }),
       body: [
-        `Tvoja strana má ${bodov(p.points)}: za poslancov ${src.seats}, za vlastné sľuby ${src.own}, za hlasovanie ${src.votes}, za opozíciu ${src.opposition}.`,
+        msg('Tvoja strana má {points}: za poslancov {seats}, za vlastné sľuby {own}, za hlasovanie {votes}, za opozíciu {opposition}.', { points: bodov(p.points), ...src }),
         'Tri rady na záver: každý volič je bod aj poslanec na 4 roky. Veľké sľuby začni pripravovať hneď v 1. roku. Hlasuj ÁNO, iba keď ti to prinesie body alebo protislužbu.',
       ],
     };
@@ -1127,16 +1160,21 @@ export function hint(s: GameState): { title: string; body: string[] } {
       if (ask)
         return {
           title: 'Ponuka pomoci',
-          body: [`${first(s, ask.from)} chce prísť na tvoj sľub ${cardName(ask.cardId)}. Prijmi, ak bude sľub vďaka tomu skôr hotový: tvoje body za vlastných poslancov ostanú.`],
+          body: [
+            msg('{who} chce prísť na tvoj sľub {card}. Prijmi, ak bude sľub vďaka tomu skôr hotový: tvoje body za vlastných poslancov ostanú.', {
+              who: first(s, ask.from),
+              card: cardName(ask.cardId),
+            }),
+          ],
         };
       // One own poslanec a year, so only promises that can still be finished are worth it.
       const left = YEARS - g.year + 1;
       const reachable = Object.values(g.promises).filter((pr) => pr.owner === ME && !pr.done && value(pr.cardId) - total(pr.staff) <= left);
       return {
-        title: `Rok ${g.year}: výbory`,
+        title: msg('Rok {year}: výbory', { year: g.year }),
         body: [
           reachable.length
-            ? `Do konca hry ešte stihneš: ${reachable.map((pr) => cardName(pr.cardId)).join(', ')}.`
+            ? msg('Do konca hry ešte stihneš: {cards}.', { cards: list(reachable.map((pr) => cardName(pr.cardId))) })
             : 'Vlastné sľuby už bez pomoci nestihneš, skús pomôcť sľubom vo svojom smere.',
           p.role === 'opposition'
             ? 'Voľných poslancov daj na kartu opozície, Antikampaň ti dá bod za každého.'

@@ -1,3 +1,4 @@
+import type { Msg, Text } from '@/i18n/text';
 import type { Combo, GoalCard, OrientationId } from './orientations';
 
 export const TOTAL_VOTERS = 15;
@@ -90,7 +91,7 @@ export interface LastPlay {
   /** Board cells changed by the play and its follow-ups. */
   cells: number[];
   /** What happened (log lines after the play itself). */
-  result: string[];
+  result: Text[];
   /** Time of the play (same as its log lines), to merge plays into the game log. */
   at?: number;
 }
@@ -194,7 +195,10 @@ export type Phase = 'setup' | 'campaign' | 'coalition' | 'government' | 'ended';
 
 export interface LogEntry {
   at: number;
+  /** Slovak wording (all that games saved before the translations have). */
   msg: string;
+  /** The same with its values apart, for other languages; missing when `msg` has none. */
+  text?: Msg;
 }
 
 export interface GameState {

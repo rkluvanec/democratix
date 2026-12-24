@@ -3,6 +3,7 @@ import 'server-only';
 import { createHmac } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '@/engine/state';
+import type { Lang } from '@/i18n/text';
 
 export type BotLevel = 'easy' | 'medium' | 'hard';
 
@@ -50,6 +51,8 @@ export interface BotMemory {
 export interface Lobby {
   host: string;
   players: LobbyPlayer[];
+  /** Language of the room's bots (rooms from before the translations have none: Slovak). */
+  lang?: Lang;
 }
 export interface GameRow {
   code: string;

@@ -1,13 +1,14 @@
 // Shared row access: load + optimistic read-modify-write.
 import 'server-only';
+import { sk, type Text } from '@/i18n/text';
 import { store, type GameRow } from './store';
 
 export class ApiError extends Error {
   constructor(
-    message: string,
+    public text: Text,
     public status = 400,
   ) {
-    super(message);
+    super(sk(text));
   }
 }
 

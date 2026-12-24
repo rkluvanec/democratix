@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action } from '@/engine/engine';
-import { viewFor } from '@/engine/view';
+import { viewFor, type PlayerView } from '@/engine/view';
 import {
   CHAPTERS,
   ME,
+  PLAYERS,
   STEPS,
   act as actInStep,
   back,
@@ -28,8 +29,11 @@ import {
   type Figure as StepFigure,
   type Run,
 } from '@/tutorial/scenario';
-import type { BotLevel } from './api';
+import type { Text } from '@/i18n/text';
+import { errorText, type BotLevel } from './api';
 import { Game } from './Game';
+import { Pic } from './Face';
+import { useT } from './lang';
 import { GuideContext, tie, usePhone, type Guide } from './shared';
 import { CardView, goalImage } from './ui';
 
@@ -45,7 +49,7 @@ interface State {
   run: Run;
   /** Last two years: the player decides alone, only with advice. */
   free: boolean;
-  error: string | null;
+  error: Text | null;
 }
 
 /** Goes on; what the rivals do stays on the table until the player goes on. */
@@ -56,6 +60,7 @@ const advance = (r: Run): Run => {
 };
 
 export function Tutorial() {
+  const t = useT();
   const phone = usePhone();
   const [{ run, free, error }, set] = useState<State>(() => ({ run: startRun(START), free: false, error: null }));
   /** Phone: the sheet folded to one line, by hand in one step or by default in the free years. */
@@ -80,15 +85,19 @@ export function Tutorial() {
     set((x) => {
       try {
         const r = x.free ? openTurn(move(x.run, { by: ME, action: a })) : actInStep(x.run, a);
-        if (typeof r === 'string') return { ...x, error: r };
+        if (typeof r === 'string' || 'k' in r) return { ...x, error: r };
         return { ...x, error: null, run: !x.free && isDone(r) ? advance(r) : r };
       } catch (e) {
-        return { ...x, error: (e as Error).message };
+        return { ...x, error: errorText(e) };
       }
     });
   }, []);
 
-  const g = useMemo(() => viewFor(s, ME), [s]);
+  // The name of the player's party is in the model game itself (players and log); here it changes to the player's language.
+  const g = useMemo(() => {
+    const own = PLAYERS[0].name;
+    return t(own) === own ? viewFor(s, ME) : (JSON.parse(JSON.stringify(viewFor(s, ME)).replaceAll(own, t(own))) as PlayerView);
+  }, [s, t]);
   const probe = useProbe(ended ? undefined : free ? turn?.target : step.target, run);
   const coach = useRef<HTMLElement>(null);
   const overlay = phone && !free && !step.phone && (s.phase === 'campaign' || s.gov?.step === 'committees');
@@ -98,7 +107,8 @@ export function Tutorial() {
   const fold = phone && !turn && (folded?.at === place ? folded.yes : free && !ended && s.gov?.step !== 'result');
 
   const spot = !free && step.spot && !running ? (s.campaign?.plays?.at(-1) ?? null) : null;
-  const text = turn ? { title: turn.title, lines: turn.lines, body: turn.lines.length ? [] : ['Sleduj zvýraznený riadok.'] } : free ? { ...hint(s), lines: [] } : textOf(run);
+  const text = turn ? { title: turn.title, lines: turn.lines, body: turn.lines.length ? [] : [t('Sleduj zvýraznený riadok.')] } : free ? { ...hint(s), lines: [] } : textOf(run);
+  const title = tie(t(text.title));
   const task = free ? undefined : step.task?.(s);
   const inChapter = STEPS.filter((x) => x.chapter === step.chapter);
 
@@ -110,30 +120,30 @@ export function Tutorial() {
 
   const buttons = ended ? (
     <>
-      <button onClick={() => go(startRun(START))}>Znova</button>
+      <button onClick={() => go(startRun(START))}>{t('Znova')}</button>
       <Link className="button primary" href="/">
-        Založiť hru
+        {t('Založiť hru')}
       </Link>
     </>
   ) : free ? (
     <>
-      <button onClick={() => go(back(run))}>Zmeniť rolu</button>
+      <button onClick={() => go(back(run))}>{t('Zmeniť rolu')}</button>
       {(turn || waitsForClock(s)) && (
         <button className="primary" onClick={() => go(turn ? passTurn(run) : openTurn(move(run, { clock: true })), true)}>
-          Ďalej
+          {t('Ďalej')}
         </button>
       )}
     </>
   ) : (
     <>
       <button disabled={!run.past.length} onClick={() => go(back(run))}>
-        Späť
+        {t('Späť')}
       </button>
       {step.choices ? null : task && !running ? (
-        <button onClick={() => go(advance(finishStep(run)))}>Urob to za mňa</button>
+        <button onClick={() => go(advance(finishStep(run)))}>{t('Urob to za mňa')}</button>
       ) : (
         <button className="primary" onClick={() => go(running ? flush(run, true) : advance(run))}>
-          Ďalej
+          {t('Ďalej')}
         </button>
       )}
     </>
@@ -141,7 +151,7 @@ export function Tutorial() {
 
   const chapter = (
     <select
-      aria-label="Kapitola"
+      aria-label={t('Kapitola')}
       value={step.chapter}
       onChange={(e) => {
         const k = Number(e.target.value);
@@ -150,28 +160,28 @@ export function Tutorial() {
     >
       {CHAPTERS.map((c, i) => (
         <option key={c} value={i}>
-          {i + 1}. {c}
+          {i + 1}. {t(c)}
         </option>
       ))}
     </select>
   );
   const body = (
-    <div ref={words} className="coach-body" key={free ? text.title : step.id} aria-live="polite">
+    <div ref={words} className="coach-body" key={free ? title : step.id} aria-live="polite">
       {phone && spot && <CardView id={spot.cardId} width={64} />}
-      {!phone && <h3>{tie(text.title)}</h3>}
-      {text.lines.map((t, i) => (
+      {!phone && <h3>{title}</h3>}
+      {text.lines.map((line, i) => (
         <p key={`m${i}`} className="coach-move">
-          {tie(t)}
+          {tie(t(line))}
         </p>
       ))}
-      {text.body.map((t, i) => (
-        <p key={i}>{tie(t)}</p>
+      {text.body.map((line, i) => (
+        <p key={i}>{tie(t(line))}</p>
       ))}
       {step.choices && !free && (
         <div className="col">
           {step.choices.map((c) => (
             <button key={c.pick} onClick={() => go(choose(run, c.pick), true)}>
-              {c.label}
+              {t(c.label)}
             </button>
           ))}
         </div>
@@ -180,10 +190,10 @@ export function Tutorial() {
   );
   const notes = (
     <>
-      {task && !running && <div className="coach-task">{tie(task)}</div>}
+      {task && !running && <div className="coach-task">{tie(t(task))}</div>}
       {error && (
         <div className="coach-error" role="alert">
-          {tie(error)}
+          {tie(t(error))}
         </div>
       )}
     </>
@@ -195,17 +205,17 @@ export function Tutorial() {
   );
 
   const panel = phone ? (
-    <section ref={coach} className={`panel coach sheet ${side}${probe.picking ? ' tight' : ''}`} aria-label="Sprievodca tutoriálom">
+    <section ref={coach} className={`panel coach sheet ${side}${probe.picking ? ' tight' : ''}`} aria-label={t('Sprievodca tutoriálom')}>
       {bar}
       <div className="coach-head">
-        <h3>{tie(text.title)}</h3>
+        <h3>{title}</h3>
         {fold && free && waitsForClock(s) && buttons}
         {!turn && (
           <button className="small" aria-expanded={!fold} onClick={() => setFolded({ at: place, yes: !fold })}>
-            {fold ? 'Rada' : 'Skryť'}
+            {fold ? t('Rada') : t('Skryť')}
           </button>
         )}
-        <Link href="/" className="button small" aria-label="Ukončiť tutoriál">
+        <Link href="/" className="button small" aria-label={t('Ukončiť tutoriál')}>
           ✕
         </Link>
       </div>
@@ -219,12 +229,12 @@ export function Tutorial() {
       )}
     </section>
   ) : (
-    <section ref={coach} className="panel coach" aria-label="Sprievodca tutoriálom">
+    <section ref={coach} className="panel coach" aria-label={t('Sprievodca tutoriálom')}>
       <div className="coach-head">
         {chapter}
         <span className="muted nowrap">{inChapter.length > 1 ? `${inChapter.indexOf(step) + 1}/${inChapter.length}` : ''}</span>
         <Link href="/" className="button small">
-          Ukončiť
+          {t('Ukončiť')}
         </Link>
       </div>
       {bar}
@@ -259,8 +269,8 @@ export function Tutorial() {
         <div className={`tut-ring${acting ? ' act' : ''}`} style={probe.rect} aria-hidden="true" />
       )}
       <div className="tut-rotate">
-        <h2>Otoč telefón na výšku</h2>
-        <span className="muted">Na šírku sa sprievodca a herný stôl vedľa seba nezmestia.</span>
+        <h2>{t('Otoč telefón na výšku')}</h2>
+        <span className="muted">{t('Na šírku sa sprievodca a herný stôl vedľa seba nezmestia.')}</span>
       </div>
     </div>
   );
@@ -390,12 +400,12 @@ const ACTIVITIES: { title: string; cards: [string, string][] }[] = [
 ];
 
 function FigureView({ figure, combo }: { figure: StepFigure; combo: Parameters<typeof goalImage>[0] }) {
+  const t = useT();
   return (
     <div className="tut-fig">
       {figure.type === 'goal' && (
         <div className="fig-goal">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={goalImage(combo)} alt="Tvoja cieľová karta" />
+          <Pic src={goalImage(combo)} alt={t('Tvoja cieľová karta')} />
           {figure.mark && (
             <span className="fig-mark" style={Object.fromEntries(Object.entries(GOAL_PARTS[figure.mark]).map(([k, v]) => [k, `${v}%`]))} />
           )}
@@ -411,11 +421,11 @@ function FigureView({ figure, combo }: { figure: StepFigure; combo: Parameters<t
         <div className="fig-acts">
           {ACTIVITIES.map((a) => (
             <div key={a.title} className="panel">
-              <h3>{a.title}</h3>
+              <h3>{t(a.title)}</h3>
               {a.cards.map(([id, text]) => (
                 <div key={id} className="fig-act">
                   <CardView id={id} width={34} zoom={false} />
-                  <span>{tie(text)}</span>
+                  <span>{tie(t(text))}</span>
                 </div>
               ))}
             </div>
@@ -432,8 +442,8 @@ function FigureView({ figure, combo }: { figure: StepFigure; combo: Parameters<t
                 ))}
               </span>
               <span>
-                {o.text.map((t) => (
-                  <span key={t}>{tie(t)}</span>
+                {o.text.map((line) => (
+                  <span key={line}>{tie(t(line))}</span>
                 ))}
               </span>
             </div>

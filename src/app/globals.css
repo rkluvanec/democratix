@@ -66,13 +66,36 @@ h3 { font-size: 16px; }
   .home-form { width: min(420px, 100%); }
 }
 
+/* Language switch: SK | EN */
+.lang-switch { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.lang-switch button { padding: 3px 8px; font-size: 12px; font-weight: 700; border: 0; border-radius: 0; background: none; color: var(--muted); }
+.lang-switch button[aria-pressed=true] { background: #fff; color: #000; }
+.home-form .lang-switch { align-self: flex-end; }
+.home-form .lang-switch button { padding: 5px 12px; }
+
 /* Cards */
 .card { position: relative; flex: 0 0 auto; border-radius: 6%/4.2%; }
 .card-img { display: block; width: 100%; border-radius: 6%/4.2%; }
 .card.selected { outline: 3px solid #fff; outline-offset: 3px; transform: translateY(-8px); }
 .card.selected:hover { transform: translateY(-10px); }
 .card-fill { height: 100%; aspect-ratio: 600 / 853; min-width: 0; }
-.card-fill .card-img { width: 100%; height: 100%; object-fit: contain; }
+.card-fill .card-img { width: 100%; height: 100%; }
+.zoom-pic { flex: none; width: min(100%, 75dvh * var(--w) / var(--h), 900px); align-self: center; border-radius: 12px; }
+/* Pictures with printed text (Face.tsx): the box behaves like an image with object-fit: contain, the text is measured in pixels of the print. */
+.pic { position: relative; display: block; aspect-ratio: var(--w) / var(--h); }
+.pic > img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+.pic-text { position: absolute; inset: 0; container-type: size; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: inherit; pointer-events: none; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.pic-text > span { --u: min(100cqw / var(--w), 100cqh / var(--h)); position: relative; flex: none; width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); letter-spacing: 0; font-style: normal; }
+.ft { position: absolute; white-space: pre; }
+.ft > span { display: block; }
+.ft-shadow { text-shadow: 0 calc(5.25 * var(--u)) calc(9.2 * var(--u)) rgb(89, 89, 89); }
+.fb { position: absolute; display: flex; flex-direction: column; justify-content: center; text-wrap: balance; }
+.fb-line { display: block; }
+.fr { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
+.ft-i, .fm-i { font-family: var(--font-italic), serif; font-style: italic; }
+.fm-b, .fm-y, .fm-r { font-weight: 700; }
+.fm-y { color: #e2e873; }
+.fm-r { color: #e1706d; }
 .card-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; align-content: center; gap: 2%; flex-wrap: wrap; padding: 28% 8% 22%; pointer-events: none; }
 
 /* Game screen: everything fits the window */
@@ -112,13 +135,14 @@ h3 { font-size: 16px; }
 .players.many .stat-big { font-size: 24px; }
 .players.many .stat-small { font-size: 13px; }
 .goal { flex: 1 1 0; min-height: 90px; display: flex; flex-direction: column; padding: 10px; }
-.goal img { flex: 1 1 0; min-height: 0; width: 100%; object-fit: contain; object-position: top; cursor: zoom-in; }
+.goal .pic { flex: 1 1 0; min-height: 0; width: 100%; aspect-ratio: auto; cursor: zoom-in; }
+.goal .pic > img { object-position: top; }
+.goal .pic-text { align-items: flex-start; }
 
 /* Campaign */
 /* Board fixed on the right; the space on its left always holds the card just played (no sliding). */
 .board-wrap { flex: 1 1 0; min-height: 0; container-type: size; position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
 .board { --b: min(100cqh, calc(100cqw - 184px)); position: relative; width: var(--b); height: var(--b); flex: 0 0 auto; }
-.board > img { width: 100%; height: 100%; display: block; }
 .cell { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 3px; }
 .cell.pick { cursor: pointer; box-shadow: inset 0 0 0 3px #fff; }
 .cell.pick:hover { background: rgba(255,255,255,.18); }
@@ -134,7 +158,8 @@ h3 { font-size: 16px; }
 .hand { display: flex; gap: 8px; align-items: flex-end; height: 100%; padding: 12px 4px 0; min-width: 0; }
 /* Height follows the width, so the frame of a chosen card fits it also when a full hand narrows the cards. */
 .hand .card { height: auto; max-height: 100%; aspect-ratio: 600 / 853; flex: 0 1 calc((var(--hand-h) - 12px) * 600 / 853); }
-.hand .card .card-img { object-position: bottom; }
+.hand .card .pic > img { object-position: bottom; }
+.hand .card .pic-text { align-items: flex-end; }
 .action-box { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; justify-content: center; font-size: 13px; overflow: auto; }
 .action-box strong.big { font-size: 15px; }
 /* Card just played (by another player, or the one I am placing): left of the board. */
@@ -217,7 +242,7 @@ h3 { font-size: 16px; }
 .vote-cards { display: flex; gap: 10px; }
 .vote-card { flex: 0 1 150px; min-width: 0; padding: 0; border: 0; background: none; border-radius: 10px; }
 .vote-card:hover:not(:disabled) { background: none; }
-.vote-card img { display: block; width: 100%; height: auto; border-radius: 10px; }
+.vote-card .pic { border-radius: 10px; }
 .card-dialog { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 16px; align-items: start; }
 
 /* Result of a vote: one row per player with the card played and the points */
@@ -231,7 +256,7 @@ h3 { font-size: 16px; }
 .vote-bar .need { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px #000; }
 .vr-rows { display: flex; flex-direction: column; gap: 6px; }
 .vr-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) minmax(0, auto); gap: 12px; align-items: center; padding: 5px 12px 5px 6px; border: 1px solid var(--line); border-left: 4px solid var(--pc); border-radius: 10px; }
-.vr-card { width: 40px; height: auto; border-radius: 5px; display: block; }
+.vr-card { width: 40px; border-radius: 5px; display: block; }
 .vr-card.yes { background: #2f7d32; }
 .vr-card.no { background: #b3121d; }
 .vr-card.none { aspect-ratio: 283 / 400; display: grid; place-items: center; border: 1px dashed var(--muted); color: var(--muted); font-weight: 900; }
@@ -295,7 +320,7 @@ h3 { font-size: 16px; }
 .drawer-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: auto; }
 .drawer-body .players { flex: 0 0 auto; overflow: visible; }
 .drawer-body .goal { flex: 0 0 auto; height: auto; min-height: 0; }
-.drawer-body .goal img { flex: 0 0 auto; height: auto; max-height: 40dvh; }
+.drawer-body .goal .pic { flex: 0 0 auto; aspect-ratio: var(--w) / var(--h); max-height: 40dvh; }
 .drawer-body .fill-panel { flex: 1 1 0; height: auto; min-height: 140px; }
 .drawer-body .game-log { flex-grow: 0.6; }
 .drawer-body .plays { flex: 0 0 auto; max-height: none; }
@@ -402,7 +427,7 @@ h3 { font-size: 16px; }
 .flip { flex: 0 0 auto; display: block; aspect-ratio: 600 / 853; perspective: 900px; }
 .flip-in { display: block; position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .6s ease-in-out var(--d, 0ms); }
 .flip.up .flip-in { transform: rotateY(180deg); }
-.flip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 6%/4.2%; backface-visibility: hidden; }
+.flip-in > * { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 6%/4.2%; backface-visibility: hidden; }
 .flip .face { transform: rotateY(180deg); }
 .parties { --txt: 215px; }
 .party-info { display: flex; flex-direction: column; gap: clamp(5px, 1.2vh, 12px); font-size: clamp(12px, 1.7cqh, 15px); opacity: 0; transition: opacity .5s; min-width: 0; }
@@ -415,6 +440,10 @@ h3 { font-size: 16px; }
 .trait-dirs > span { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; }
 .relation { display: flex; flex-direction: column; gap: 1px; font-weight: 700; }
+/* Phones: only the colours, so that both lines fit. */
+.rel-colors { display: none; }
+.draw.phone .rel-colors { display: inline-flex; gap: 3px; }
+.draw.phone .rel-words { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .party-maps { display: flex; flex-direction: column; align-items: center; gap: inherit; opacity: 0; transition: opacity .5s; }
 .party-goal-mini { display: block; width: min(100cqw - 20px, calc((100cqh - var(--txt)) * .38 * 900 / 592)); aspect-ratio: 900 / 592; border-radius: 5px; }
 .mini-spec { flex: 0 0 auto; width: min(64cqw, calc((100cqh - var(--txt)) * .3)); aspect-ratio: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.83%; background: url('/board/front.webp') center / 130.9%; }
@@ -425,7 +454,7 @@ h3 { font-size: 16px; }
 /* Narrow columns wrap more: more room for the texts. */
 @container party (max-width: 200px) and (min-height: 300px) { .party > * { --txt: 270px; } }
 @container party (max-width: 175px) and (min-height: 300px) { .party-who strong { white-space: normal; } }
-.party-goal { width: 100%; max-height: 44dvh; object-fit: contain; border-radius: 10px; }
+.party-goal { flex: none; width: 100%; max-height: 44dvh; border-radius: 10px; }
 .party-deck { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
 @media (prefers-reduced-motion: reduce) { .flip-in, .party-info, .party-maps, .party::after { transition: none; } }
 
@@ -489,7 +518,7 @@ a.button.primary { background: #fff; color: #000; }
 .tut-ring.act { box-shadow: 0 0 18px #3fd0d4; animation: pulse 1.6s ease-in-out infinite; }
 .tut-fig { position: fixed; z-index: 35; inset: 0; display: grid; place-items: center; overflow: auto; padding: calc(var(--coach-t) + 16px) calc(var(--coach-r) + 16px) calc(var(--coach-b) + 16px) 16px; background: rgba(0,0,0,.86); container-type: size; animation: fadeIn .2s ease-out; }
 .fig-goal { position: relative; overflow: hidden; border-radius: 14px; width: min(100cqw, 100cqh * 900 / 592, 1000px); aspect-ratio: 900 / 592; }
-.fig-goal img { display: block; width: 100%; height: 100%; }
+.fig-goal .pic { width: 100%; height: 100%; }
 .fig-mark { position: absolute; border: 3px solid #fff; border-radius: 12px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.62); transition: all .35s ease; }
 .fig-opp { display: flex; gap: 4cqw; justify-content: center; height: min(100cqh, 48cqw * 853 / 600, 640px); }
 .fig-opp .card { box-shadow: 0 10px 40px #000; }

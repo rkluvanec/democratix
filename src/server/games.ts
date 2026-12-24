@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { apply, createGame, GameError, tick, type Action } from '@/engine/engine';
 import { viewFor, type PlayerView } from '@/engine/view';
 import { botName, isBotLevel, newMemory } from './bots';
+import { isLang } from '@/i18n/text';
 import { ApiError, load, mutate, pushChat } from './rows';
 import { cleanText, sameDigest, validPlayerId } from './security';
 import { pingKey, store, type ChatMessage, type GameRow } from './store';
@@ -27,7 +28,8 @@ export interface Session {
   token: string;
 }
 
-export async function createLobby(name: unknown): Promise<Session> {
+/** `lang`: the language in which bots speak unless somebody writes to them in another one. */
+export async function createLobby(name: unknown, lang?: unknown): Promise<Session> {
   const nm = cleanName(name);
   for (let i = 0; i < 10; i++) {
     const code = newCode();
@@ -36,7 +38,7 @@ export async function createLobby(name: unknown): Promise<Session> {
     const ok = await store().create({
       code,
       version: 0,
-      lobby: { host: playerId, players: [{ id: playerId, name: nm }] },
+      lobby: { host: playerId, players: [{ id: playerId, name: nm }], lang: isLang(lang) ? lang : 'sk' },
       tokens: { [playerId]: hash(token) },
       state: null,
       chat: [],
@@ -155,7 +157,7 @@ export async function act(code: string, playerId: unknown, token: unknown, actio
     try {
       r.state = apply(tick(r.state, now), me, action, now);
     } catch (e) {
-      if (e instanceof GameError) throw new ApiError(e.message);
+      if (e instanceof GameError) throw new ApiError(e.text);
       throw e;
     }
     return r;
