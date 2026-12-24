@@ -5,6 +5,7 @@ import { apply, createGame, tick } from '@/engine/engine';
 import { STYLES, StrategyBot } from '@/engine/strategy';
 import { EN } from './en';
 import { FACES } from './faces';
+import { FIRST_NAMES, PEOPLE, SURNAMES, fullName, nameForms, namesIn, rename } from './people';
 import { list, msg, render, sk } from './text';
 import { TRANSLATED, collect, translated } from './testing';
 
@@ -25,7 +26,7 @@ describe('translations', () => {
     });
 
     it('has no text that nothing uses', () => {
-      expect(Object.keys(dict).filter((k) => !keys.has(k) && !seen.has(k))).toEqual([]);
+      expect(Object.keys(dict).filter((k) => !keys.has(k) && !seen.has(k) && !(k in namesIn(lang)))).toEqual([]);
     });
 
     it('has its own cards, each with its own name', () => {
@@ -65,6 +66,37 @@ describe('translations', () => {
   it('leaves names written by players alone, even when they look like a text of the game', () => {
     expect(english(msg('{who} získava voliča', { who: 'Stred' }))).toBe('Stred gains a voter');
     expect(render('en', EN, msg('{who} {what}', { who: '{n}', what: 'x' }))).toBe('{n} x');
+  });
+
+  it('has people whose names work in every language', () => {
+    const plain = (n: string) => n.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    const forms = (n: (typeof FIRST_NAMES)[number]) => [...new Set(Object.values(n.first).map(plain))];
+    // No two first names or surnames look the same, whichever language each player reads.
+    const words = [...FIRST_NAMES.flatMap(forms), ...Object.keys(SURNAMES).map(plain)];
+    expect(new Set(words).size).toBe(words.length);
+    for (const n of FIRST_NAMES) for (const f of forms(n)) expect(f.replace('ph', 'f')[0]).toBe(plain(n.first.sk)[0]); // Philip is Filip
+    for (const [last, real] of Object.entries(SURNAMES)) {
+      expect(last).toMatch(/^[A-Z][a-z]*[^eiouy]$/); // the same everywhere, "ová" can be added
+      for (const n of real) expect(FIRST_NAMES.map((x) => x.first.sk)).toContain(n);
+    }
+    for (const p of PEOPLE) {
+      expect(fullName(p, 'sk').endsWith('ová')).toBe(p.female);
+      expect([fullName(p, 'en'), fullName(p, 'de')].join()).not.toMatch(/ová/);
+      expect(fullName(p, 'sk').length).toBeLessThanOrEqual(24);
+    }
+    expect(PEOPLE).toHaveLength(FIRST_NAMES.length * Object.keys(SURNAMES).length - Object.values(SURNAMES).flat().length);
+    expect(nameForms('Lucia Malinová')).toEqual(['Lucia Malinová', 'Lucie Malinová', 'Lucy Malina', 'Lucia Malina']);
+    expect(nameForms('Štefan Hofman')).toEqual(['Štefan Hofman', 'Štěpán Hofman', 'Stephen Hofman', 'Stefan Hofman']);
+    expect(PEOPLE.some((p) => fullName(p, 'en') === 'Victor Sikora')).toBe(false); // a real footballer
+  });
+
+  it('renames people only where the name stands on its own', () => {
+    const names = new Map([['Lucia Malinová', 'Lucy Malina']]);
+    const data = { players: [{ name: 'Lucia Malinová', seats: 3, gone: null }], log: [{ msg: 'Na ťahu: Lucia Malinová', text: msg('Na ťahu: {who}', { who: list(['Lucia Malinová', 'Ema']) }) }] };
+    const out = rename(data, names);
+    expect(out.players).toEqual([{ name: 'Lucy Malina', seats: 3, gone: null }]);
+    expect(english(out.log[0]!.text)).toBe('Turn: Lucy Malina, Ema');
+    expect(out.log[0]!.msg).toBe('Na ťahu: Lucia Malinová');
   });
 
   it('tells whole games in every language', () => {

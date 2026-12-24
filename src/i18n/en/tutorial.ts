@@ -61,10 +61,10 @@ export const TUTORIAL_EN: Dict = {
   // Parts of sentences
   tvoj: 'your',
   tvojho: 'your',
-  Luciin: 'Lucia’s',
-  Luciinho: 'Lucia’s',
-  Štefanov: 'Štefan’s',
-  Štefanovho: 'Štefan’s',
+  Luciin: 'Lucy’s',
+  Luciinho: 'Lucy’s',
+  Štefanov: 'Stephen’s',
+  Štefanovho: 'Stephen’s',
   Ninin: 'Nina’s',
   Nininho: 'Nina’s',
   '{n} {n|bod|body|bodov}': '{n} {n|point|points}',
@@ -182,9 +182,9 @@ export const TUTORIAL_EN: Dict = {
   'Keď hrajú iba traja, každý si pridá ešte tretí balíček.': 'With only three players, everyone adds a third deck.',
   Súperi: 'Opponents',
   'Lucia má s tebou spoločnú pravicu. Nina má spoločný progresívny smer, ale opačnú ekonomiku. Štefan ide v spoločenských otázkach proti tebe.':
-    'Lucia shares the right with you. Nina shares the progressive direction, but has the opposite economics. Štefan is against you on social issues.',
+    'Lucy shares the right with you. Nina shares the progressive direction, but has the opposite economics. Stephen is against you on social issues.',
   'Porovnaj si mriežky: najviac spoločných políčok má s tebou Lucia, najmenej Štefan.':
-    'Compare the grids: Lucia has the most spaces in common with you, Štefan the fewest.',
+    'Compare the grids: Lucy has the most spaces in common with you, Stephen the fewest.',
   'Kliknutím na stranu si pozrieš jej karty.': 'Click a party to see its cards.',
 
   // Chapter 2: campaign
@@ -223,22 +223,22 @@ export const TUTORIAL_EN: Dict = {
   'Na plániku máš 2 voličov, sľub leží pri tvojej strane a z balíčka ti pribudla nová karta.':
     'You have 2 voters on the board, the promise lies with your party and you have a new card from the deck.',
   'Teraz idú súperi. Hrá sa po poradí v zozname strán.': 'Now it is your opponents’ turn. Play goes in the order of the list of parties.',
-  'Lucia hrá sľub': 'Lucia plays a promise',
+  'Lucia hrá sľub': 'Lucy plays a promise',
   'Kartu, ktorú zahrá súper, vždy uvidíš zväčšenú. Lucia vykladá veľký sľub a získava 2 voličov.':
-    'You always see the card an opponent plays enlarged. Lucia makes a big promise and gains 2 voters.',
+    'You always see the card an opponent plays enlarged. Lucy makes a big promise and gains 2 voters.',
   'Umiestňuje ich na pravú stranu plánika, kde sa vaše spektrá prekrývajú.': 'They go to the right side of the board, where your spectrums overlap.',
-  'Štefan hrá sľub': 'Štefan plays a promise',
+  'Štefan hrá sľub': 'Stephen plays a promise',
   'Aj Štefan začína sľubom s hodnotou 3 a získava 2 voličov. Na začiatku kampane je to najrýchlejšia cesta k voličom.':
-    'Štefan also starts with a promise of value 3 and gains 2 voters. At the start of the campaign this is the fastest way to voters.',
+    'Stephen also starts with a promise of value 3 and gains 2 voters. At the start of the campaign this is the fastest way to voters.',
   'Všetky ťahy si môžeš znova prečítať v časti Priebeh hry.': 'You can read all turns again in the Game log.',
   'Nina ti berie voliča': 'Nina takes your voter',
   'Toto je aktivita: Nina presviedča tvojho voliča a jeho figúrku nahrádza svojou.':
     'This is an activity: Nina convinces your voter, and a figure of Nina’s party replaces yours.',
   'Môže to urobiť iba na políčku zo svojho spektra. Voliči tam, kam súperi nedosiahnu, sú v bezpečí.':
     'That works only on a space of Nina’s own spectrum. Voters that no opponent can reach are safe.',
-  'Nina berie voliča Lucii': 'Nina takes Lucia’s voter',
+  'Nina berie voliča Lucii': 'Nina takes Lucy’s voter',
   'Toto je aktivita: Nina presviedča Luciinho voliča a jeho figúrku nahrádza svojou.':
-    'This is an activity: Nina convinces Lucia’s voter, and a figure of Nina’s party replaces Lucia’s.',
+    'This is an activity: Nina convinces Lucy’s voter, and a figure of Nina’s party replaces Lucy’s.',
   'Môže to urobiť iba na políčku zo svojho spektra. Na tvojich voličov nedosiahne, preto sú pred ňou v bezpečí.':
     'That works only on a space of Nina’s own spectrum. Nina cannot reach your voters, so they are safe here.',
   'Teraz presviedčaš ty': 'Your turn to convince',
@@ -246,10 +246,10 @@ export const TUTORIAL_EN: Dict = {
     'You can convince voters too. It pays to take them from a stronger opponent, on spaces where they are hard to take back.',
   'Počet voličov na plániku sa presviedčaním nemení.': 'Convincing does not change the number of voters on the board.',
   'Zahraj {card} a vyber 2 cudzích voličov.': 'Play {card} and choose 2 voters of other parties.',
-  'Lucia hrá malý sľub': 'Lucia plays a small promise',
+  'Lucia hrá malý sľub': 'Lucy plays a small promise',
   'Sľub s hodnotou 1 nedáva žiadneho voliča. Načo je dobrý, uvidíš po voľbách.': 'A promise of value 1 gives no voter. You will see what it is good for after the election.',
-  'Lucia tak odkladá veľký sľub na neskôr a na plániku sa teraz nič nemení.': 'Lucia keeps a big promise for later, and nothing changes on the board now.',
-  'Štefan ťa obmedzuje': 'Štefan limits you',
+  'Lucia tak odkladá veľký sľub na neskôr a na plániku sa teraz nič nemení.': 'Lucy keeps a big promise for later, and nothing changes on the board now.',
+  'Štefan ťa obmedzuje': 'Stephen limits you',
   'Niektoré aktivity brzdia súperov. V najbližšom ťahu nesmieš hrať sľub.': 'Some activities slow opponents down. You cannot play a promise on your next turn.',
   'Obmedzenie platí iba na jeden ťah a vidíš ho aj pri svojej strane.': 'The limit lasts for one turn only, and you can see it next to your party.',
   'Nina hrá sľub': 'Nina plays a promise',
@@ -264,11 +264,11 @@ export const TUTORIAL_EN: Dict = {
   'Investigatívny novinár zakáže vybranej strane zahrať v jej najbližšom ťahu sľub. Bez sľubu sa noví voliči získavajú ťažko, preto to zabolí.':
     'Investigative journalist stops the chosen party from playing a promise on its next turn. Without a promise it is hard to gain new voters, so it hurts.',
   'Zahraj Investigatívneho novinára a vyber Ninu.': 'Play Investigative journalist and choose Nina.',
-  'Lucia hrá ďalší veľký sľub': 'Lucia plays another big promise',
+  'Lucia hrá ďalší veľký sľub': 'Lucy plays another big promise',
   'Lucia získava 2 voličov. Dáva ich hore, kam tvoje spektrum nesiaha, takže jej ich nevieš zobrať.':
-    'Lucia gains 2 voters. They go to the top, where your spectrum does not reach, so you cannot take them.',
-  'Štefan hrá malý sľub': 'Štefan plays a small promise',
-  'Sľub s hodnotou 1 voliča nedáva. Veľký sľub si Štefan necháva na ďalší ťah.': 'A promise of value 1 gives no voter. Štefan keeps the big promise for the next turn.',
+    'Lucy gains 2 voters. They go to the top, where your spectrum does not reach, so you cannot take them.',
+  'Štefan hrá malý sľub': 'Stephen plays a small promise',
+  'Sľub s hodnotou 1 voliča nedáva. Veľký sľub si Štefan necháva na ďalší ťah.': 'A promise of value 1 gives no voter. Stephen keeps the big promise for the next turn.',
   'Nina vracia úder': 'Nina strikes back',
   'Nina pre tvoju kartu nesmie hrať sľub, a tak hrá aktivitu. Obmedzuje ňou teba: v najbližšom ťahu smieš hrať iba sľub.':
     'Because of your card, Nina cannot play a promise and plays an activity instead. It limits you: on your next turn you can only play a promise.',
@@ -280,12 +280,12 @@ export const TUTORIAL_EN: Dict = {
   'V online hre máš na ťah 60 sekúnd. Kto nestihne, príde o náhodnú kartu z ruky.':
     'In an online game you have 60 seconds for a turn. If the time runs out, you lose a random card from your hand.',
   'Zahraj {card} a umiestni 1 voliča.': 'Play {card} and place 1 voter.',
-  'Lucia hrá stredný sľub': 'Lucia plays a medium promise',
+  'Lucia hrá stredný sľub': 'Lucy plays a medium promise',
   'Sľub s hodnotou 2 dáva 1 voliča. Na plániku ich je už 12, kampaň sa blíži ku koncu.':
     'A promise of value 2 gives 1 voter. There are already 12 on the board, so the campaign is nearing its end.',
-  'Štefan hrá veľký sľub': 'Štefan plays a big promise',
+  'Štefan hrá veľký sľub': 'Stephen plays a big promise',
   'Štefan získava 2 voličov a na plániku ich je 14. Pätnásty kampaň okamžite ukončí.':
-    'Štefan gains 2 voters and there are 14 on the board. The fifteenth ends the campaign at once.',
+    'Stephen gains 2 voters and there are 14 on the board. The fifteenth ends the campaign at once.',
   'Kto by mal vtedy získať dvoch voličov, položí už iba jedného.': 'Anyone who should gain two voters then will place only one.',
   'Nina hrá malý sľub': 'Nina plays a small promise',
   'Nina voliča nezískava, posledné miesto na plániku tak ostáva tebe.': 'Nina gains no voter, so the last place on the board is left for you.',
@@ -337,15 +337,15 @@ export const TUTORIAL_EN: Dict = {
     'Criticism removes an MP from an opponent’s promise. It gives points only when at least two parties play it and nobody plays Negative campaign.',
   'Navrhni koalíciu': 'Propose a coalition',
   'Partnera hľadaj medzi stranami s rovnakou farbou, ich sľuby prinášajú body aj tebe. S Luciou máš spoločnú pravicu a spolu máte {mps}.':
-    'Look for a partner among parties with the same colour: their promises bring you points too. You share the right with Lucia, and together you have {mps}.',
+    'Look for a partner among parties with the same colour: their promises bring you points too. You share the right with Lucy, and together you have {mps}.',
   'Premiér určuje poradie hlasovania o sľuboch. Nechaj túto výhodu svojej strane.':
     'The prime minister sets the order of voting on promises. Keep this advantage for your party.',
-  'Zaškrtni Luciu, premiéra nechaj pri svojej strane a klikni na Navrhnúť.': 'Tick Lucia, leave the prime minister with your party and click Propose.',
-  'V ukážke navrhni koalíciu s Luciou a premiérom z tvojej strany.': 'In the model game, propose a coalition with Lucia and a prime minister from your party.',
+  'Zaškrtni Luciu, premiéra nechaj pri svojej strane a klikni na Navrhnúť.': 'Tick Lucy, leave the prime minister with your party and click Propose.',
+  'V ukážke navrhni koalíciu s Luciou a premiérom z tvojej strany.': 'In the model game, propose a coalition with Lucy and a prime minister from your party.',
   'Koalícia vznikla': 'The coalition is formed',
-  'Lucia zvažuje návrh': 'Lucia considers the proposal',
+  'Lucia zvažuje návrh': 'Lucy considers the proposal',
   'Lucia súhlasí: spolu máte väčšinu a pravicové sľuby prinášajú body obom stranám. Štefan a Nina sú v opozícii.':
-    'Lucia agrees: together you have a majority, and right-wing promises bring points to both parties. Štefan and Nina are in the opposition.',
+    'Lucy agrees: together you have a majority, and right-wing promises bring points to both parties. Stephen and Nina are in the opposition.',
   'Keď návrh dostaneš ty, odpovieš kartou ÁNO alebo NIE. V online hre sa vopred dohodnite v chate, komu čo podporíte.':
     'When you get a proposal, you answer with a YES or NO card. In an online game, agree in the chat beforehand whose promises you will support.',
   'Koalícia vznikne, až keď súhlasí každý navrhnutý partner.': 'The coalition is formed only when every proposed partner agrees.',
@@ -371,39 +371,39 @@ export const TUTORIAL_EN: Dict = {
     'Big promises must be started right away, or you will not finish them by the end of year 4. Your 3 MPs on a promise of value 3 bring 9 points.',
   'Pridaj po 1 poslancovi na oba svoje sľuby s hodnotou 3.': 'Add 1 MP to each of your two promises of value 3.',
   'V ukážke pridaj po 1 poslancovi na svoje sľuby s hodnotou 3.': 'In the model game, add 1 MP to each of your promises of value 3.',
-  'Lucia ponúka pomoc': 'Lucia offers help',
+  'Lucia ponúka pomoc': 'Lucy offers help',
   'Cudzí poslanec môže prísť na tvoj sľub iba s tvojím súhlasom. Tento bude vďaka nemu hotový už tento rok.':
     'Another party’s MP can join your promise only with your consent. With this one, the promise will be ready this very year.',
   'Body za sľub máš len za svojich poslancov. Lucia pomáha, lebo pravicový sľub má v cieli tiež.':
-    'You get points for the promise only for your own MPs. Lucia helps because right-wing promises are in that party’s goal too.',
+    'You get points for the promise only for your own MPs. Lucy helps because right-wing promises are in that party’s goal too.',
   'Koho odmietneš, ten sa k tomuto sľubu môže prihlásiť znova až o rok.': 'Anyone you refuse can ask about this promise again only in a year.',
   'Klikni na Prijať.': 'Click Accept.',
   'Ponuka pomoci': 'Offer of help',
-  'Sleduj, čo urobí Lucia so svojimi poslancami.': 'Watch where Lucia’s MPs go.',
-  'V ukážke Luciinu pomoc prijmi.': 'In the model game, accept Lucia’s help.',
+  'Sleduj, čo urobí Lucia so svojimi poslancami.': 'Watch where Lucy’s MPs go.',
+  'V ukážke Luciinu pomoc prijmi.': 'In the model game, accept Lucy’s help.',
   'Pomôž aj ty': 'Now you help',
   'Rovnako môžeš pomôcť ty. Keď sľub v tvojom smere prejde rýchlejšie, skôr za svoje ÁNO získaš body.':
     'You can help in the same way. When a promise in your direction passes sooner, your YES brings you points sooner.',
   'Figúrka je polopriehľadná, kým majiteľ nesúhlasí.': 'The figure stays see-through until the owner agrees.',
-  'Klikni na + pri Luciinom sľube {card}.': 'Click + at Lucia’s promise {card}.',
-  'Lucia rozdeľuje poslancov': 'Lucia assigns MPs',
+  'Klikni na + pri Luciinom sľube {card}.': 'Click + at Lucy’s promise {card}.',
+  'Lucia rozdeľuje poslancov': 'Lucy assigns MPs',
   'Malý sľub je hotový hneď, veľký treba začať včas.': 'A small promise is ready at once, a big one must be started in time.',
-  'Štefan rozdeľuje poslancov': 'Štefan assigns MPs',
+  'Štefan rozdeľuje poslancov': 'Stephen assigns MPs',
   'Karta opozície leží lícom dolu. Vidíš iba počet poslancov, nie to, či ide o Kritiku alebo Antikampaň.':
     'The opposition card lies face down. You see only the number of MPs, not whether it is Criticism or Negative campaign.',
   'Nina rozdeľuje poslancov': 'Nina assigns MPs',
   'Nina volí rovnako ako Štefan. Viac poslancov na karte opozície môže priniesť viac bodov, na sľuboch však budú chýbať.':
-    'Nina does the same as Štefan. More MPs on the opposition card can bring more points, but they will be missing on promises.',
+    'Nina does the same as Stephen. More MPs on the opposition card can bring more points, but they will be missing on promises.',
   'Použiť všetkých poslancov nemusíš. Výbory sa skončia, keď sú pripravené všetky strany, v online hre najneskôr po 2 minútach.':
     'You do not have to use all your MPs. The committees end when all parties are ready, in an online game after 2 minutes at the latest.',
   'Klikni na Hotovo.': 'Click Done.',
   'V ukážke teraz klikni na Hotovo.': 'In the model game, click Done now.',
   'Krok 2: tlačový brífing': 'Step 2: press briefing',
   'Opozícia odhaľuje karty. Štefan aj Nina hrajú Kritiku, a tak má každá z ich strán bod za svojho poslanca na karte.':
-    'The opposition reveals its cards. Both Štefan and Nina play Criticism, so each of their parties gets a point for its MP on the card.',
+    'The opposition reveals its cards. Both Stephen and Nina play Criticism, so each of their parties gets a point for its MP on the card.',
   'Každý kritik navyše odstráni 1 cudzieho poslanca zo sľubu. Pozri sa, koho si vyberú.':
     'Each critic also removes 1 MP of another party from a promise. See whom they choose.',
-  'Štefan odstraňuje poslanca': 'Štefan removes an MP',
+  'Štefan odstraňuje poslanca': 'Stephen removes an MP',
   'Je to tvoj sľub s hodnotou 3, za ktorý môžeš mať až 9 bodov. Kritika sa oplatí najviac práve tam.':
     'It is your promise of value 3, which can bring you up to 9 points. That is where Criticism pays off most.',
   'Ešte ho stihneš: poslanca naň môžeš pridať v 2., 3. aj 4. roku.': 'You can still make it: you can add an MP in years 2, 3 and 4.',
@@ -432,7 +432,7 @@ export const TUTORIAL_EN: Dict = {
   // Chapter 6: government in the opposition
   'Rok 2: skús si opozíciu': 'Year 2: try the opposition',
   'Pre ukážku si teraz vymeníme roly. Vládnu Lucia, Štefan a Nina, tvoja strana je v opozícii.':
-    'For this model game we now swap roles. Lucia, Štefan and Nina govern, and your party is in the opposition.',
+    'For this model game we now swap roles. Lucy, Stephen and Nina govern, and your party is in the opposition.',
   'V skutočnej hre sa roly po zostavení koalície už nemenia.': 'In a real game the roles do not change once the coalition is formed.',
   'Karty opozície': 'Opposition cards',
   'Antikampaň ti dá bod za každého poslanca, ktorého na ňu položíš. V opozícii je teraz iba tvoja strana, takže ti ju nikto nezruší.':
@@ -442,7 +442,7 @@ export const TUTORIAL_EN: Dict = {
   'Sľuby môžeš pripravovať aj v opozícii, na schválenie však potrebuješ hlasy ostatných.':
     'You can prepare promises in the opposition too, but you need the others’ votes to pass them.',
   'Na sľub sa dá pridať 1 poslanec za rok, veľké sľuby preto rastú postupne.': 'Only 1 MP can be added to a promise per year, so big promises grow step by step.',
-  'Štefan je teraz v koalícii, kartu opozície preto nemá.': 'Štefan is in the coalition now and so has no opposition card.',
+  'Štefan je teraz v koalícii, kartu opozície preto nemá.': 'Stephen is in the coalition now and so has no opposition card.',
   'Rozdelené majú všetci súperi, čaká sa už iba na tvoju stranu.': 'All opponents have assigned their MPs. Only your party is left.',
   'Zahraj kartu opozície': 'Play an opposition card',
   'Tlačidlom ⇄ prepneš medzi Antikampaňou a Kritikou, tlačidlom + pridáš poslanca. Vyber si, čo chceš vyskúšať.':
@@ -466,7 +466,7 @@ export const TUTORIAL_EN: Dict = {
     'One MP has left the promise {card}, and your opponent must add them again next year.',
   'Rozloženie sľubov sa nemení, hlasovať sa bude o všetkých hotových.': 'The promises stay as they are, and all that are ready will be voted on.',
   'Poradie určuje niekto iný': 'Somebody else sets the order',
-  'Premiérom je teraz Lucia, a tak o poradí hlasovania nerozhoduješ. Lucia {what}': 'Lucia is the prime minister now, so you do not decide the order of voting. Lucia {what}',
+  'Premiérom je teraz Lucia, a tak o poradí hlasovania nerozhoduješ. Lucia {what}': 'Lucy is the prime minister now, so you do not decide the order of voting. Lucy {what}',
   'O hlasoch sa dá vyjednávať až do začiatku hlasovania.': 'You can bargain over votes until the voting starts.',
   'Hlasuje aj opozícia, a za sľuby vo svojom smere získava body rovnako ako koalícia.':
     'The opposition votes too, and gains points for promises in its direction just like the coalition.',

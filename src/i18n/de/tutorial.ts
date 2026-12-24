@@ -64,8 +64,8 @@ export const TUTORIAL_DE: Dict = {
   tvojho: 'deinen',
   Luciin: 'Lucias',
   Luciinho: 'Lucias',
-  Štefanov: 'Štefans',
-  Štefanovho: 'Štefans',
+  Štefanov: 'Stefans',
+  Štefanovho: 'Stefans',
   Ninin: 'Ninas',
   Nininho: 'Ninas',
   '{n} {n|bod|body|bodov}': '{n} {n|Punkt|Punkte}',
@@ -185,9 +185,9 @@ export const TUTORIAL_DE: Dict = {
   'Keď hrajú iba traja, každý si pridá ešte tretí balíček.': 'Zu dritt nehmen alle noch ein drittes Deck dazu.',
   Súperi: 'Gegner',
   'Lucia má s tebou spoločnú pravicu. Nina má spoločný progresívny smer, ale opačnú ekonomiku. Štefan ide v spoločenských otázkach proti tebe.':
-    'Mit Lucia teilst du die rechte Seite. Mit Nina teilst du die progressive Richtung, aber nicht die Wirtschaft. Štefan steht in gesellschaftlichen Fragen gegen dich.',
+    'Mit Lucia teilst du die rechte Seite. Mit Nina teilst du die progressive Richtung, aber nicht die Wirtschaft. Stefan steht in gesellschaftlichen Fragen gegen dich.',
   'Porovnaj si mriežky: najviac spoločných políčok má s tebou Lucia, najmenej Štefan.':
-    'Vergleiche die Raster: Mit Lucia hast du die meisten Felder gemeinsam, mit Štefan die wenigsten.',
+    'Vergleiche die Raster: Mit Lucia hast du die meisten Felder gemeinsam, mit Stefan die wenigsten.',
   'Kliknutím na stranu si pozrieš jej karty.': 'Klicke auf eine Partei, um ihre Karten zu sehen.',
 
   // Chapter 2: campaign
@@ -233,9 +233,9 @@ export const TUTORIAL_DE: Dict = {
     'Karten der Gegner siehst du immer vergrößert. Lucia legt ein großes Versprechen aus und gewinnt 2 Wähler.',
   'Umiestňuje ich na pravú stranu plánika, kde sa vaše spektrá prekrývajú.':
     'Sie kommen auf die rechte Seite des Spielplans, wo sich eure Spektren überschneiden.',
-  'Štefan hrá sľub': 'Štefan spielt ein Versprechen',
+  'Štefan hrá sľub': 'Stefan spielt ein Versprechen',
   'Aj Štefan začína sľubom s hodnotou 3 a získava 2 voličov. Na začiatku kampane je to najrýchlejšia cesta k voličom.':
-    'Auch Štefan beginnt mit einem Versprechen mit Wert 3 und gewinnt 2 Wähler. Am Anfang des Wahlkampfs ist das der schnellste Weg zu Wählern.',
+    'Auch Stefan beginnt mit einem Versprechen mit Wert 3 und gewinnt 2 Wähler. Am Anfang des Wahlkampfs ist das der schnellste Weg zu Wählern.',
   'Všetky ťahy si môžeš znova prečítať v časti Priebeh hry.': 'Alle Züge kannst du im Spielverlauf noch einmal nachlesen.',
   'Nina ti berie voliča': 'Nina nimmt dir einen Wähler ab',
   'Toto je aktivita: Nina presviedča tvojho voliča a jeho figúrku nahrádza svojou.':
@@ -257,7 +257,7 @@ export const TUTORIAL_DE: Dict = {
     'Ein Versprechen mit Wert 1 bringt keinen Wähler. Wozu es gut ist, siehst du nach der Wahl.',
   'Lucia tak odkladá veľký sľub na neskôr a na plániku sa teraz nič nemení.':
     'Ein großes Versprechen hebt Lucia für später auf, auf dem Spielplan ändert sich jetzt nichts.',
-  'Štefan ťa obmedzuje': 'Štefan schränkt dich ein',
+  'Štefan ťa obmedzuje': 'Stefan schränkt dich ein',
   'Niektoré aktivity brzdia súperov. V najbližšom ťahu nesmieš hrať sľub.':
     'Manche Aktivitäten bremsen die Gegner. In deinem nächsten Zug darfst du kein Versprechen spielen.',
   'Obmedzenie platí iba na jeden ťah a vidíš ho aj pri svojej strane.': 'Die Einschränkung gilt nur einen Zug lang, und du siehst sie auch bei deiner Partei.',
@@ -277,9 +277,9 @@ export const TUTORIAL_DE: Dict = {
   'Lucia hrá ďalší veľký sľub': 'Lucia spielt noch ein großes Versprechen',
   'Lucia získava 2 voličov. Dáva ich hore, kam tvoje spektrum nesiaha, takže jej ich nevieš zobrať.':
     'Lucia gewinnt 2 Wähler. Sie kommen nach oben, wo dein Spektrum nicht hinreicht, du kannst sie also nicht abwerben.',
-  'Štefan hrá malý sľub': 'Štefan spielt ein kleines Versprechen',
+  'Štefan hrá malý sľub': 'Stefan spielt ein kleines Versprechen',
   'Sľub s hodnotou 1 voliča nedáva. Veľký sľub si Štefan necháva na ďalší ťah.':
-    'Ein Versprechen mit Wert 1 bringt keinen Wähler. Das große Versprechen hebt Štefan für den nächsten Zug auf.',
+    'Ein Versprechen mit Wert 1 bringt keinen Wähler. Das große Versprechen hebt Stefan für den nächsten Zug auf.',
   'Nina vracia úder': 'Nina schlägt zurück',
   'Nina pre tvoju kartu nesmie hrať sľub, a tak hrá aktivitu. Obmedzuje ňou teba: v najbližšom ťahu smieš hrať iba sľub.':
     'Wegen deiner Karte darf Nina kein Versprechen spielen und spielt deshalb eine Aktivität. Sie schränkt dich ein: In deinem nächsten Zug darfst du nur ein Versprechen spielen.',
@@ -294,9 +294,9 @@ export const TUTORIAL_DE: Dict = {
   'Lucia hrá stredný sľub': 'Lucia spielt ein mittleres Versprechen',
   'Sľub s hodnotou 2 dáva 1 voliča. Na plániku ich je už 12, kampaň sa blíži ku koncu.':
     'Ein Versprechen mit Wert 2 bringt 1 Wähler. Auf dem Spielplan stehen schon 12, der Wahlkampf geht dem Ende zu.',
-  'Štefan hrá veľký sľub': 'Štefan spielt ein großes Versprechen',
+  'Štefan hrá veľký sľub': 'Stefan spielt ein großes Versprechen',
   'Štefan získava 2 voličov a na plániku ich je 14. Pätnásty kampaň okamžite ukončí.':
-    'Štefan gewinnt 2 Wähler, damit stehen 14 auf dem Spielplan. Der fünfzehnte beendet den Wahlkampf sofort.',
+    'Stefan gewinnt 2 Wähler, damit stehen 14 auf dem Spielplan. Der fünfzehnte beendet den Wahlkampf sofort.',
   'Kto by mal vtedy získať dvoch voličov, položí už iba jedného.': 'Wer dann zwei Wähler gewinnen würde, setzt nur noch einen ein.',
   'Nina hrá malý sľub': 'Nina spielt ein kleines Versprechen',
   'Nina voliča nezískava, posledné miesto na plániku tak ostáva tebe.': 'Nina gewinnt keinen Wähler, der letzte Platz auf dem Spielplan bleibt also für dich.',
@@ -360,7 +360,7 @@ export const TUTORIAL_DE: Dict = {
   'Koalícia vznikla': 'Die Koalition steht',
   'Lucia zvažuje návrh': 'Lucia überlegt',
   'Lucia súhlasí: spolu máte väčšinu a pravicové sľuby prinášajú body obom stranám. Štefan a Nina sú v opozícii.':
-    'Lucia stimmt zu: Zusammen habt ihr die Mehrheit, und rechte Versprechen bringen beiden Parteien Punkte. Štefan und Nina sind in der Opposition.',
+    'Lucia stimmt zu: Zusammen habt ihr die Mehrheit, und rechte Versprechen bringen beiden Parteien Punkte. Stefan und Nina sind in der Opposition.',
   'Keď návrh dostaneš ty, odpovieš kartou ÁNO alebo NIE. V online hre sa vopred dohodnite v chate, komu čo podporíte.':
     'Bekommst du einen Vorschlag, antwortest du mit der Karte JA oder NEIN. Sprecht im Online-Spiel vorher im Chat ab, wer was unterstützt.',
   'Koalícia vznikne, až keď súhlasí každý navrhnutý partner.': 'Die Koalition steht erst, wenn alle vorgeschlagenen Partner zustimmen.',
@@ -403,22 +403,22 @@ export const TUTORIAL_DE: Dict = {
   'Klikni na + pri Luciinom sľube {card}.': 'Klicke auf + bei Lucias Versprechen {card}.',
   'Lucia rozdeľuje poslancov': 'Lucia verteilt Abgeordnete',
   'Malý sľub je hotový hneď, veľký treba začať včas.': 'Ein kleines Versprechen ist sofort fertig, ein großes muss man rechtzeitig beginnen.',
-  'Štefan rozdeľuje poslancov': 'Štefan verteilt Abgeordnete',
+  'Štefan rozdeľuje poslancov': 'Stefan verteilt Abgeordnete',
   'Karta opozície leží lícom dolu. Vidíš iba počet poslancov, nie to, či ide o Kritiku alebo Antikampaň.':
     'Die Oppositionskarte liegt verdeckt. Du siehst nur, wie viele Abgeordnete darauf stehen, nicht ob es Kritik oder Negativkampagne ist.',
   'Nina rozdeľuje poslancov': 'Nina verteilt Abgeordnete',
   'Nina volí rovnako ako Štefan. Viac poslancov na karte opozície môže priniesť viac bodov, na sľuboch však budú chýbať.':
-    'Nina macht es wie Štefan. Mehr Abgeordnete auf der Oppositionskarte können mehr Punkte bringen, fehlen dann aber bei den Versprechen.',
+    'Nina macht es wie Stefan. Mehr Abgeordnete auf der Oppositionskarte können mehr Punkte bringen, fehlen dann aber bei den Versprechen.',
   'Použiť všetkých poslancov nemusíš. Výbory sa skončia, keď sú pripravené všetky strany, v online hre najneskôr po 2 minútach.':
     'Du musst nicht alle Abgeordneten einsetzen. Die Ausschüsse enden, wenn alle Parteien fertig sind, im Online-Spiel spätestens nach 2 Minuten.',
   'Klikni na Hotovo.': 'Klicke auf Fertig.',
   'V ukážke teraz klikni na Hotovo.': 'Klicke im Beispiel jetzt auf Fertig.',
   'Krok 2: tlačový brífing': 'Schritt 2: Pressebriefing',
   'Opozícia odhaľuje karty. Štefan aj Nina hrajú Kritiku, a tak má každá z ich strán bod za svojho poslanca na karte.':
-    'Die Opposition deckt ihre Karten auf. Štefan und Nina spielen beide Kritik, also bekommt jede der zwei Parteien einen Punkt für ihren Abgeordneten auf der Karte.',
+    'Die Opposition deckt ihre Karten auf. Stefan und Nina spielen beide Kritik, also bekommt jede der zwei Parteien einen Punkt für ihren Abgeordneten auf der Karte.',
   'Každý kritik navyše odstráni 1 cudzieho poslanca zo sľubu. Pozri sa, koho si vyberú.':
     'Dazu entfernt jede Kritik 1 fremden Abgeordneten von einem Versprechen. Sieh dir an, wen es trifft.',
-  'Štefan odstraňuje poslanca': 'Štefan entfernt einen Abgeordneten',
+  'Štefan odstraňuje poslanca': 'Stefan entfernt einen Abgeordneten',
   'Je to tvoj sľub s hodnotou 3, za ktorý môžeš mať až 9 bodov. Kritika sa oplatí najviac práve tam.':
     'Es ist dein Versprechen mit Wert 3, das dir bis zu 9 Punkte bringen kann. Genau dort lohnt sich Kritik am meisten.',
   'Ešte ho stihneš: poslanca naň môžeš pridať v 2., 3. aj 4. roku.':
@@ -450,7 +450,7 @@ export const TUTORIAL_DE: Dict = {
   // Chapter 6: government in the opposition
   'Rok 2: skús si opozíciu': 'Jahr 2: Probier die Opposition aus',
   'Pre ukážku si teraz vymeníme roly. Vládnu Lucia, Štefan a Nina, tvoja strana je v opozícii.':
-    'Im Beispiel tauschen wir jetzt die Rollen. Es regieren Lucia, Štefan und Nina, deine Partei ist in der Opposition.',
+    'Im Beispiel tauschen wir jetzt die Rollen. Es regieren Lucia, Stefan und Nina, deine Partei ist in der Opposition.',
   'V skutočnej hre sa roly po zostavení koalície už nemenia.': 'Im echten Spiel ändern sich die Rollen nach der Koalitionsbildung nicht mehr.',
   'Karty opozície': 'Oppositionskarten',
   'Antikampaň ti dá bod za každého poslanca, ktorého na ňu položíš. V opozícii je teraz iba tvoja strana, takže ti ju nikto nezruší.':
@@ -461,7 +461,7 @@ export const TUTORIAL_DE: Dict = {
     'Versprechen kannst du auch in der Opposition vorbereiten, für die Annahme brauchst du aber die Stimmen der anderen.',
   'Na sľub sa dá pridať 1 poslanec za rok, veľké sľuby preto rastú postupne.':
     'Pro Jahr kommt nur 1 Abgeordneter auf ein Versprechen, große wachsen deshalb Schritt für Schritt.',
-  'Štefan je teraz v koalícii, kartu opozície preto nemá.': 'Štefan ist jetzt in der Koalition und hat deshalb keine Oppositionskarte.',
+  'Štefan je teraz v koalícii, kartu opozície preto nemá.': 'Stefan ist jetzt in der Koalition und hat deshalb keine Oppositionskarte.',
   'Rozdelené majú všetci súperi, čaká sa už iba na tvoju stranu.': 'Alle Gegner haben ihre Abgeordneten verteilt, nur deine Partei fehlt noch.',
   'Zahraj kartu opozície': 'Spiele eine Oppositionskarte',
   'Tlačidlom ⇄ prepneš medzi Antikampaňou a Kritikou, tlačidlom + pridáš poslanca. Vyber si, čo chceš vyskúšať.':

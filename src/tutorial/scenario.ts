@@ -84,9 +84,9 @@ export type Choice = 'coalition' | 'opposition' | 'end';
 
 export const PLAYERS = [
   { id: ME, name: 'Tvoja strana', econ: 'individualisti', social: 'humanisti' },
-  { id: LUCIA, name: 'Lucia Kostková', econ: 'kapitalisti', social: 'umierneni' },
-  { id: STEFAN, name: 'Štefan Hudec', econ: 'centristi', social: 'teokrati' },
-  { id: NINA, name: 'Nina Straková', econ: 'kolektivisti', social: 'futuristi' },
+  { id: LUCIA, name: 'Lucia Malinová', econ: 'kapitalisti', social: 'umierneni' },
+  { id: STEFAN, name: 'Štefan Hofman', econ: 'centristi', social: 'teokrati' },
+  { id: NINA, name: 'Nina Corvinová', econ: 'kolektivisti', social: 'futuristi' },
 ] as const;
 
 /** First cards of each deck: the opening hand (4) and then the order of drawing. The rest follows in any order. */
@@ -112,7 +112,7 @@ export const newTutorialGame = (now: number): GameState => {
 
 const pl = (s: GameState, id: string): PlayerState => s.players.find((p) => p.id === id)!;
 const seats = (s: GameState, id: string) => pl(s, id).seats;
-const first = (s: GameState, id: string) => (id === ME ? msg('ty') : pl(s, id).name.split(' ')[0]!);
+const first = (s: GameState, id: string) => msg(id === ME ? 'ty' : pl(s, id).name.split(' ')[0]!);
 const cardName = (id: string) => msg(CARD_BY_ID[id]!.name);
 const value = (id: string) => CARD_BY_ID[id]!.value ?? 1;
 const total = (staff: Record<string, number>) => Object.values(staff).reduce((a, b) => a + b, 0);
@@ -443,7 +443,7 @@ function playCard(cardId: string, auto: (s: GameState) => { cells?: number[]; ta
     target: `.hand [data-card="${cardId}"]`,
     allow: (a) => {
       if (a.type !== 'play' || a.cardId !== cardId) return msg('V ukážke teraz zahraj kartu {card}.', { card: cardName(cardId) });
-      if (target && a.target !== target) return msg('V ukážke vyber hráča {who}.', { who: PLAYERS.find((p) => p.id === target)!.name });
+      if (target && a.target !== target) return msg('V ukážke vyber hráča {who}.', { who: msg(PLAYERS.find((p) => p.id === target)!.name) });
       return true;
     },
     done: (s) => !s.campaign || s.campaign.current !== 0,

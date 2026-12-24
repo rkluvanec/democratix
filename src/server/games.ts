@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { apply, createGame, GameError, tick, type Action } from '@/engine/engine';
 import { viewFor, type PlayerView } from '@/engine/view';
 import { botName, isBotLevel, newMemory } from './bots';
+import { nameForms } from '@/i18n/people';
 import { isLang } from '@/i18n/text';
 import { ApiError, load, mutate, pushChat } from './rows';
 import { cleanText, sameDigest, validPlayerId } from './security';
@@ -62,7 +63,7 @@ export async function joinLobby(code: string, name: unknown): Promise<Session> {
   const row = await mutate(code, (r) => {
     if (r.state) throw new ApiError('Hra už začala');
     if (r.lobby.players.length >= 5) throw new ApiError('Hra je plná (max. 5 hráčov)');
-    if (r.lobby.players.some((p) => p.name.toLowerCase() === nm.toLowerCase())) throw new ApiError('Toto meno už niekto má');
+    if (r.lobby.players.some((p) => (p.bot ? nameForms(p.name) : [p.name]).some((n) => n.toLowerCase() === nm.toLowerCase()))) throw new ApiError('Toto meno už niekto má');
     r.lobby.players.push({ id: playerId, name: nm });
     r.tokens[playerId] = hash(token);
     return r;
