@@ -479,7 +479,7 @@ h3 { font-size: 16px; }
 .draw.phone .draw-ready { flex: 0 0 auto; justify-content: space-between; padding: 0 4px; }
 .draw.phone .draw-ready button { padding: 9px 22px; }
 @media (max-width: 600px) { .party-deck { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@container party (min-height: 130px) { .draw.phone .relation { display: flex; } }
+@container party (min-height: 130px) { .draw.phone .relation { display: flex; flex-flow: row wrap; gap: 0 10px; } }
 @container party (max-width: 330px) {
   .draw.phone .mini-spec { display: none; }
   .draw.phone .party-cards .flip { width: calc((32cqw - (var(--k) - 1) * 4px) / var(--k)); }

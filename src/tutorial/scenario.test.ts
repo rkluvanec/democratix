@@ -3,7 +3,7 @@ import { CARD_BY_ID } from '@/engine/cards';
 import type { Action } from '@/engine/engine';
 import { nextRandom } from '@/engine/rng';
 import { STYLES, StrategyBot } from '@/engine/strategy';
-import { english } from '@/i18n/testing';
+import { TRANSLATED, translated } from '@/i18n/testing';
 import { sk, type Text } from '@/i18n/text';
 import {
   CHAPTERS,
@@ -38,9 +38,9 @@ const read = (r: Run) => {
   const x = textOf(r);
   return say(x.title, ...x.lines, ...x.body, ...(stepOf(r).task ? [stepOf(r).task!(r.s)] : []));
 };
-/** Texts in Slovak; fails when one of them has no English version. */
+/** Texts in Slovak; fails when one of them lacks a translation. */
 const say = (...texts: Text[]) => {
-  expect(texts.map(english).join('\n')).not.toMatch(/undefined|NaN|\[object|[{}]/);
+  for (const { lang } of TRANSLATED) expect(texts.map((t) => translated(lang, t)).join('\n')).not.toMatch(/undefined|NaN|\[object|[{}]/);
   return texts.map(sk).join('\n');
 };
 /** What the player hears about a move that the step does not allow. */

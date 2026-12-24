@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { CARDS } from '@/engine/cards';
 import { ORIENTATIONS, comboName } from '@/engine/orientations';
-import { EN } from './en';
-import { render, type Text } from './text';
+import { DICT } from './dict';
+import { LANGS, render, type Dict, type Lang, type Text } from './text';
 
 /** Slovak on purpose: prompts, names and styles of AI players, and the drawing of printed cards (own texts in faces.*). */
 const SKIP = /(\.test\.tsx?|\/engine\/(describe|strategy|cards|orientations)\.ts|\/server\/(bots|names|llm)\.ts|\/src\/i18n\/.*)$/;
@@ -20,14 +20,22 @@ const NOT_TEXT = /^((Lucia|Štefan|Nina) \p{Lu}\p{L}+|Not found)$/u;
 const files = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
 
-/** English that fails when a part of the text has no translation. */
-const strict = new Proxy(EN, {
-  get: (dict, k: string) => {
-    if (!(k in dict)) throw new Error(`No English text for "${k}"`);
-    return dict[k];
-  },
-});
-export const english = (t: Text): string => render('en', strict, t);
+/** The languages with a dictionary: all but Slovak. */
+export const TRANSLATED = LANGS.filter((l) => DICT[l]).map((lang) => ({ lang, dict: DICT[lang]! }));
+
+/** Dictionaries that fail when a part of a text has no translation. */
+const STRICT = Object.fromEntries(
+  TRANSLATED.map(({ lang, dict }) => [
+    lang,
+    new Proxy(dict, {
+      get: (d, k: string) => {
+        if (!(k in d)) throw new Error(`No text in "${lang}" for "${k}"`);
+        return d[k];
+      },
+    }),
+  ]),
+) as Record<Lang, Dict>;
+export const translated = (lang: Lang, t: Text): string => render(lang, STRICT[lang], t);
 
 /** All keys (with the place of their first use) and Slovak texts that cannot be translated. */
 export function collect(root: string) {

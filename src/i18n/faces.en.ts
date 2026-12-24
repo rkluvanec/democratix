@@ -1,10 +1,10 @@
 // English texts printed on the cards. `|` marks where a line of the title breaks on the card.
 
-import type { OrientationId } from '@/engine/orientations';
 import type { FaceTexts } from './faces';
+import { byCard } from './titles';
 
 /** Names of the playing cards 1–8 of each deck. */
-const TITLES: Record<OrientationId, [string, string, string, string, string, string, string, string]> = {
+const TITLES = byCard({
   socialisti: [
     'Village feast|campaign',
     'Free goulash',
@@ -105,10 +105,10 @@ const TITLES: Record<OrientationId, [string, string, string, string, string, str
     'Legalising|euthanasia',
     'Subsidies for|green|technologies',
   ],
-};
+});
 
 export const FACES_EN: FaceTexts = {
-  titles: Object.fromEntries(Object.entries(TITLES).flatMap(([deck, names]) => names.map((name, i) => [`${deck}-${i + 1}`, name]))),
+  titles: TITLES,
   activity: 'Activity',
   promise: 'Promise',
   opposition: {
@@ -148,6 +148,7 @@ export const FACES_EN: FaceTexts = {
     dirs: { L: 'left-wing', R: 'right-wing', K: 'conservative', P: 'progressive', CE: '', US: '' },
     axes: { K: 'Conservative', P: 'Progressive', L: 'Left-wing', R: 'Right-wing' },
   },
+  quotes: '“”',
   people: {
     'CE-K': {
       name: 'Milan Rastislav Štefánik',

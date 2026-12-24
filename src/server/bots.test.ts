@@ -162,10 +162,18 @@ describe('AI players', () => {
       expect(log.length).toBeGreaterThan(3);
       return log;
     };
-    for (const r of await prompts('en')) {
-      expect(r.instructions).toContain('Píš po anglicky');
-      expect(r.input).toMatch(/“[A-Z][^”]+” – (sľub hodnoty|aktivita)/);
-      expect(r.input).not.toMatch(/„|strana (Konzervatívn|Progresívn|Umiernen|Stred)/);
+    for (const [lang, how, term] of [
+      ['cs', 'Píš po česky', 'poslanecké grémium = poslanecké grémium, Konštruktívna kritika = Konstruktivní kritika'],
+      ['en', 'Píš po anglicky', "poslanecké grémium = leaders' meeting, Konštruktívna kritika = Constructive criticism"],
+      ['de', 'Píš po nemecky', 'poslanecké grémium = Ältestenrat, Konštruktívna kritika = Konstruktive Kritik'],
+    ]) {
+      for (const r of await prompts(lang)) {
+        expect(r.instructions).toContain(how);
+        expect(r.instructions).toContain(term);
+        expect(r.instructions).toMatch(/umiernení = \p{L}+\.$/u);
+        expect(r.input).toMatch(/“[\p{Lu}\d][^”]+” – (sľub hodnoty|aktivita)/u);
+        expect(r.input).not.toMatch(/„|strana (Konzervatívn|Progresívn|Umiernen|Stred)/);
+      }
     }
     for (const r of await prompts({ malformed: true })) {
       expect(r.instructions).toContain('Píš po slovensky');

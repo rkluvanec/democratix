@@ -16,12 +16,12 @@ const LUCIA = 'b';
 const STEFAN = 'c';
 const NINA = 'd';
 const RIVALS = [LUCIA, STEFAN, NINA];
-/** Possessive forms of the rivals' names: nominative, genitive (poslanca, sľubu), locative (sľube). */
-const OF: Record<string, [string, string, string]> = {
-  [ME]: ['tvoj', 'tvojho', 'tvojom'],
-  [LUCIA]: ['Luciin', 'Luciinho', 'Luciinom'],
-  [STEFAN]: ['Štefanov', 'Štefanovho', 'Štefanovom'],
-  [NINA]: ['Ninin', 'Nininho', 'Nininom'],
+/** Whose promise (nominative) and whose MP (accusative); of the rivals' promises also the genitive. */
+const OF: Record<string, [string, string]> = {
+  [ME]: ['tvoj', 'tvojho'],
+  [LUCIA]: ['Luciin', 'Luciinho'],
+  [STEFAN]: ['Štefanov', 'Štefanovho'],
+  [NINA]: ['Ninin', 'Nininho'],
 };
 
 export const CHAPTERS = ['Strany', 'Kampaň', 'Voľby a body', 'Koalícia', 'Vláda: koalícia', 'Vláda: opozícia', 'Dohraj hru'] as const;
@@ -202,7 +202,7 @@ function staffed(s: GameState, cardId: string): Msg {
   return msg(n >= value(cardId) ? '({n} z {value}, pripravený)' : '({n} z {value})', { n, value: value(cardId) });
 }
 /** "Luciin", "Luciinho"… (see OF) */
-const of = (id: string, form: 0 | 1 | 2) => msg(OF[id]![form]);
+const of = (id: string, form: 0 | 1) => msg(OF[id]![form]);
 
 const offerText = (owner: string, cardId: string) => msg('ponúka poslanca na {whose} sľub {card}.', { whose: of(owner, 0), card: cardName(cardId) });
 /** Has this rival already offered help this year? */
@@ -246,11 +246,13 @@ function explain(s: GameState, by: string, a: Action, after: GameState): Text | 
       const removed =
         owner === a.target
           ? msg('odstraňuje {whose} poslanca zo sľubu {card}.', { whose: of(a.target, 1), card: cardName(a.cardId) })
-          : msg(owner === STEFAN ? 'odstraňuje {whose} poslanca zo {owner} sľubu {card}.' : 'odstraňuje {whose} poslanca z {owner} sľubu {card}.', {
-              whose: of(a.target, 1),
-              owner: of(owner, 1),
-              card: cardName(a.cardId),
-            });
+          : owner === ME
+            ? msg('odstraňuje {whose} poslanca z tvojho sľubu {card}.', { whose: of(a.target, 1), card: cardName(a.cardId) })
+            : msg(owner === STEFAN ? 'odstraňuje {whose} poslanca zo {owner} sľubu {card}.' : 'odstraňuje {whose} poslanca z {owner} sľubu {card}.', {
+                whose: of(a.target, 1),
+                owner: of(owner, 1),
+                card: cardName(a.cardId),
+              });
       return blocked ? msg('{a} {b}', { a: removed, b: msg('Bol pripravený, ale tento rok sa o ňom hlasovať nebude.') }) : removed;
     }
     case 'skipCriticize':
