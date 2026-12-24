@@ -13,7 +13,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ code: string }>
   const u = new URL(req.url);
   return handle(async () => {
     try {
-      const view = await getView(code, u.searchParams.get('p'), req.headers.get('x-dx-token'));
+      const view = await getView(code, u.searchParams.get('p'), req.headers.get('x-dx-token'), u.searchParams.get('l'));
       after(() => runBots(code).catch((e) => console.error('bots failed', e)));
       return view;
     } catch (e) {

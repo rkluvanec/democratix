@@ -31,7 +31,7 @@ export default function Home() {
   }
 
   // Whoever left the room for the home page still has a place in it: joining again would add them twice.
-  const join = () => (loadSession(code) ? router.push(`/g/${code}`) : void run(() => api.join(code, name)));
+  const join = () => (loadSession(code) ? router.push(`/g/${code}`) : void run(() => api.join(code, name, lang)));
 
   return (
     <main className="home">

@@ -23,6 +23,9 @@ interface Props {
   chat: ChatMessage[];
   bots: Record<string, BotLevel>;
   sendChat: ((text: string) => Promise<boolean>) | null;
+  /** Automatic translation of the chat (the tutorial has no chat). */
+  translate?: boolean;
+  setTranslate?: (on: boolean) => void;
   spectator?: boolean;
   /** Ended game: return the room to its lobby (null for spectators). */
   onLobby?: (() => Promise<void>) | null;
@@ -130,7 +133,7 @@ function phoneTitle(g: PlayerView): Text {
   }
 }
 
-export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onLobby }: Props) {
+export function Game({ g, act, clockOffset, chat, bots, sendChat, translate = true, setTranslate = () => {}, spectator, onLobby }: Props) {
   const t = useT();
   const me = g.players.find((p) => p.id === g.me) ?? null;
   const secs = useCountdown(g.deadline, clockOffset);
@@ -158,6 +161,8 @@ export function Game({ g, act, clockOffset, chat, bots, sendChat, spectator, onL
       chat={chat}
       players={g.players}
       send={sendChat}
+      translate={translate}
+      setTranslate={setTranslate}
       disabled={g.phase === 'government' && g.gov?.step === 'voting' ? t('Hlasuje sa…') : undefined}
     />
   );

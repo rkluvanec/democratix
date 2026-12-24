@@ -1,5 +1,6 @@
 // Minimal OpenAI Responses API client with JSON-schema output. No SDK dependency.
 import 'server-only';
+import { store } from './store';
 
 export interface LlmRequest {
   model: string;
@@ -14,6 +15,13 @@ export interface LlmRequest {
 export type LlmCall = (req: LlmRequest) => Promise<Record<string, unknown> | null>;
 
 export const llmEnabled = () => !!process.env.OPENAI_API_KEY;
+
+/** Cap on model calls per day over all games (protects the OpenAI bill). */
+const dailyCap = () => Number(process.env.DX_LLM_DAILY_CAP ?? 3000);
+/** Counts one call; false when the day's calls are used up. */
+export const llmQuota = () => store().hit(`llm:${new Date().toISOString().slice(0, 10)}`, dailyCap(), 86_400);
+
+export const cheapModel = () => process.env.OPENAI_MODEL || 'gpt-6-luna';
 
 /** Calls the model; returns the parsed JSON object, or null on any failure or timeout. */
 export const callLlm: LlmCall = async (req) => {

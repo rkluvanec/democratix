@@ -21,6 +21,10 @@ export interface LobbyPlayer {
   name: string;
   /** Set for AI players. */
   bot?: BotLevel;
+  /** Language in which this person reads the game (unknown in rooms from before: the room's). */
+  lang?: Lang;
+  /** Reads messages of other people as they were written, without translation. */
+  original?: boolean;
 }
 
 export interface ChatMessage {
@@ -31,6 +35,10 @@ export interface ChatMessage {
   name: string;
   bot: boolean;
   text: string;
+  /** Language of the game that the author had when writing. */
+  lang?: Lang;
+  /** The message in other languages that people in the room read. */
+  tr?: Partial<Record<Lang, string>>;
 }
 
 /** What an AI player remembers between decisions. */
@@ -51,7 +59,7 @@ export interface BotMemory {
 export interface Lobby {
   host: string;
   players: LobbyPlayer[];
-  /** Language of the room's bots (rooms from before the translations have none: Slovak). */
+  /** Language of the room: its creator's, bots speak it first (rooms from before the translations have none: Slovak). */
   lang?: Lang;
 }
 export interface GameRow {
