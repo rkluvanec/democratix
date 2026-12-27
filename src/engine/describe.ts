@@ -90,8 +90,10 @@ export function describeAction(s: GameState, me: string, a: Action): string {
       const from = s.gov?.opp[me] && idle(s, me) <= 0 ? ' (stiahneš ho z opozičnej aktivity)' : '';
       return `Pošli poslanca na sľub ${cardName(a.cardId)}${owner}${from}`;
     }
-    case 'respond':
-      return a.accept ? 'Prijmi poslanca na svoj sľub' : 'Odmietni poslanca na svoj sľub';
+    case 'respond': {
+      const req = s.gov?.requests.find((r) => r.id === a.requestId);
+      return `${a.accept ? 'Prijmi' : 'Odmietni'} poslanca${req ? ` hráča ${name(s, req.from)} na svoj sľub ${cardName(req.cardId)}` : ' na svoj sľub'}`;
+    }
     case 'ready':
       return 'Hotovo s rozmiestnením poslancov';
     case 'criticize':

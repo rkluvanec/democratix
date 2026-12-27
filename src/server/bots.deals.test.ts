@@ -98,7 +98,7 @@ describe('deals made in the chat during the committees', () => {
     async (req) => {
       if (!wrote(req, name)) return quiet;
       log.push(req);
-      return { choice: 0, choices: pick(req), say: 'Dobre, dohodnuté.', notes: '' };
+      return { choice: option(req, /Prijmi poslanca/)[0] ?? 0, choices: pick(req), say: 'Dobre, dohodnuté.', notes: '' };
     };
   const ask = (r: Awaited<ReturnType<typeof room>>) =>
     postChat(r.code, r.playerId, r.token, `${r.helper.name}, pošli mi ešte jedného poslanca na môj sľub`);
@@ -192,6 +192,30 @@ describe('deals made in the chat during the committees', () => {
     expect(log.map((x) => x.input.includes('Prijmeš ho?'))).toEqual([true, false]);
     expect(row.chat.filter((m) => m.bot)).toHaveLength(1);
     expect(row.state!.gov!.requests).toMatchObject([{ from: r.helper.id }]);
+  });
+
+  it('"you first, then me": the bot takes "Hotovo" back when the person has done their part', async () => {
+    const r = await room(committees((s, h) => idle(s, h) > 0 && idle(s, 'p0') > 0 && !!freePromise(s, h, 'p0')));
+    const log: LlmRequest[] = [];
+    const llm = promises(r.helper.name, (req) => (req.input.includes('Prijmi poslanca hráča Roman') ? toRoman(req) : []), log);
+    await postChat(r.code, r.playerId, r.token, `${r.helper.name}, ak ti pošlem poslanca, dáš mi potom jedného?`);
+    await runBots(r.code, llm, 5_000);
+    let g = (await load(r.code)).state!.gov!;
+    expect(g.requests).toEqual([]);
+    expect(g.ready).toContain(r.helper.id);
+    const own = freePromise((await load(r.code)).state!, r.helper.id, r.playerId)!;
+    await act(r.code, r.playerId, r.token, { type: 'place', cardId: own.cardId });
+    await runBots(r.code, llm, 5_000);
+    g = (await load(r.code)).state!.gov!;
+    // The question about the request, then the one about its own part.
+    expect(log).toHaveLength(3);
+    expect(log[2]!.input).toContain('Ak si niekomu na tento rok niečo sľúbil');
+    expect(g.requests).toMatchObject([{ from: r.helper.id }]);
+    expect(g.ready).not.toContain(r.helper.id);
+    await act(r.code, r.playerId, r.token, { type: 'respond', requestId: g.requests[0]!.id, accept: true });
+    await runBots(r.code, llm, 5_000);
+    expect((await load(r.code)).state!.gov!.ready).toContain(r.helper.id);
+    expect(log).toHaveLength(3);
   });
 
   it('says nothing when the deal stopped being possible while it was thinking, and answers again', async () => {

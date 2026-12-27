@@ -245,17 +245,20 @@ export function voteDecision(s: GameState, pid: string, level: BotLevel, heur: A
   };
 }
 
+/** Takes "Hotovo" back: the bot has something to do again and presses it once more when that is done. */
+const reopen = (s: GameState, pid: string, now: number) =>
+  s.gov?.step === 'committees' && s.gov.ready.includes(pid) ? apply(s, pid, { type: 'ready', ready: false }, now) : s;
+
 /**
- * One agreed change in the committees; it works after "Hotovo" too. A poslanec for somebody's promise may come
- * from the opposition card, and the bot is not finished until the owner of the promise has answered.
+ * One agreed change in the committees. A bot that was ready takes that back; with a poslanec for somebody's
+ * promise it is not finished until the owner has answered. The poslanec may come from the opposition card.
  */
 function keepDeal(s: GameState, pid: string, a: Action, now: number) {
+  s = reopen(s, pid, now);
   const g = s.gov;
-  if (a.type === 'place' && g?.step === 'committees') {
-    const opp = g.opp[pid];
-    if (opp && idle(s, pid) <= 0) s = apply(s, pid, { type: 'setOpposition', card: opp.card, count: opp.count - 1 }, now);
-    if (g.ready.includes(pid)) s = apply(s, pid, { type: 'ready', ready: false }, now);
-  }
+  const opp = g?.opp[pid];
+  if (a.type === 'place' && g?.step === 'committees' && opp && idle(s, pid) <= 0)
+    s = apply(s, pid, { type: 'setOpposition', card: opp.card, count: opp.count - 1 }, now);
   // As many as are left there after the other deals.
   if (a.type === 'setOpposition' && g) a = { ...a, count: idle(s, pid) + (g.opp[pid]?.count ?? 0) };
   return apply(s, pid, a, now);
@@ -327,7 +330,7 @@ function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur
       if (!deals.length) return null;
       return {
         deals,
-        question: `Výbory: končíš s rozmiestnením svojich poslancov. Chceš ešte niečo z možností, napríklad podľa dohody? ${dealRules(level, true)}`,
+        question: `Výbory: končíš s rozmiestnením svojich poslancov. Ak si niekomu na tento rok niečo sľúbil a ešte si to neurobil, urob to teraz; inak vyber, len čo sa ti oplatí. ${dealRules(level, true)}`,
         helpYear: g.year,
       };
     }
@@ -460,6 +463,13 @@ async function think(row: GameRow, task: Task, llm: LlmCall, now: number): Promi
   return { task, action, deals, say: task.mute ? '' : say, lang, ...(others.length && { tr }), notes, called: true, chatSeen };
 }
 
+/** The bot accepts a poslanec that a person (not another bot) sends to its promise. */
+function fromPerson(row: GameRow, a: Action | null) {
+  if (a?.type !== 'respond' || !a.accept) return false;
+  const from = row.state?.gov?.requests.find((x) => x.id === a.requestId)?.from;
+  return row.lobby.players.some((p) => p.id === from && !p.bot);
+}
+
 /** Writes one bot outcome; tries the chosen action, then the heuristic one. */
 async function commit(code: string, o: Outcome) {
   await mutate(code, (r) => {
@@ -489,12 +499,16 @@ async function commit(code: string, o: Outcome) {
     const mem = (r.bots[o.task.pid] ??= newMemory());
     const speak = o.say && !broken && !(s.phase === 'government' && s.gov?.step === 'voting');
     if (!done && !o.called && !speak && s === r.state) return null;
-    r.state = s;
     if (o.called) mem.calls++;
     if (o.notes !== null) mem.notes = o.notes;
     // Only a bot that thought about the messages has read them.
     if (o.called && !o.task.mute && !broken) mem.chatSeen = Math.max(mem.chatSeen, o.chatSeen);
     if (o.task.helpYear && !broken) mem.helpYear = o.task.helpYear;
+    // "You first, then me": when a person sent a poslanec, a bot that talks takes "Hotovo" back and thinks of its part.
+    if (o.called && done && (mem.spoke || speak) && fromPerson(r, o.action)) {
+      s = reopen(s, o.task.pid, t);
+      mem.helpYear = undefined;
+    }
     if (done && (o.task.options || o.deals.length)) {
       mem.history.push(labels.join('; '));
       if (mem.history.length > 12) mem.history.splice(0, mem.history.length - 12);
@@ -504,6 +518,7 @@ async function commit(code: string, o: Outcome) {
       mem.lastSpokeAt = t;
       mem.spoke++;
     }
+    r.state = s;
     return r;
   });
 }
