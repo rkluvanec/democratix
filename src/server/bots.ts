@@ -94,9 +94,11 @@ function instructions(level: BotLevel, langs: Lang[], name: string, bots: string
 const SAY = { type: 'string', description: 'Verejná správa do chatu alebo prázdny reťazec' };
 const object = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 
-function schema(chatOnly: boolean, langs: Lang[]) {
+function schema(task: Pick<Task, 'options' | 'deals'>, langs: Lang[]) {
   return object({
-    ...(!chatOnly && { choice: { type: 'integer', description: 'Číslo vybranej možnosti' } }),
+    // Before "say": the message must follow from what the bot really does.
+    ...(task.options && { choice: { type: 'integer', description: 'Číslo vybranej možnosti' } }),
+    ...(task.deals?.length && { choices: { type: 'array', items: { type: 'integer' }, description: 'Čísla možností, ktoré teraz urobíš; prázdne = nič nemeníš' } }),
     say: langs.length > 1 ? object(Object.fromEntries(langs.map((l) => [l, SAY]))) : SAY,
     notes: { type: 'string', description: 'Prepísaný súkromný zápisník' },
   });
@@ -138,7 +140,7 @@ function namesFor(prompt: string, langs: Lang[]) {
   return [...new Set(names)].filter((n) => DICT.en![n]).map((n) => `- ${inLangs(n, langs)}`).join('\n');
 }
 
-function promptInput(row: GameRow, s: GameState | null, pid: string, question: string, options: Action[] | null, langs: Lang[]) {
+function promptInput(row: GameRow, s: GameState | null, { pid, question, options, deals }: Task, langs: Lang[]) {
   const mem = row.bots[pid] ?? newMemory();
   const bots = row.lobby.players.filter((p) => p.bot);
   const botIds = bots.map((p) => p.id);
@@ -152,6 +154,10 @@ function promptInput(row: GameRow, s: GameState | null, pid: string, question: s
   if (s && options)
     parts.push(
       `MOŽNOSTI\n${options.map((a, i) => `${i}) ${describeAction(s, pid, a)}${i === 0 ? ' [odporúčanie výpočtu]' : ''}`).join('\n')}\nDo "choice" daj číslo možnosti.`,
+    );
+  if (s && deals?.length)
+    parts.push(
+      `MOŽNOSTI\n${deals.map((a, i) => `${i}) ${describeAction(s, pid, a)}`).join('\n')}\nDo "choices" daj čísla všetkých možností, ktoré teraz urobíš. Prázdne pole = nič nemeníš.`,
     );
   const prompt = parts.join('\n\n');
   const names = langs.length > 1 ? namesFor(prompt, langs) : '';
@@ -168,12 +174,19 @@ interface Task {
   /** Heuristic action (fallback); null for a chat-only task. */
   heur: Action | null;
   options: Action[] | null;
+  /** Committees: changes that the bot may make on top of the heuristic, any number of them (kept deals). */
+  deals?: Action[];
   question: string;
+  /** New chat messages wait for the next question: this answer must not promise anything. */
+  mute?: boolean;
   /** Mark that the bot was asked about helping this year. */
   helpYear?: number;
   /** For a parliament vote: the promise being voted on (a late answer must not land on the next one). */
   voteCard?: string;
 }
+
+/** A question for the model: one of `options`, or any number of `deals` on top of the heuristic. */
+type Question = Pick<Task, 'question' | 'deals' | 'helpYear'> & { options?: Action[] };
 
 const flip = (a: Action): Action =>
   a.type === 'vote'
@@ -186,9 +199,9 @@ const flip = (a: Action): Action =>
           ? { ...a, card: a.card === 'kritika' ? 'antikampan' : 'kritika' }
           : a;
 
-function legal(s: GameState, pid: string, a: Action) {
+function legal(s: GameState, pid: string, a: Action, run = apply) {
   try {
-    apply(s, pid, a, s.deadline ?? 0);
+    run(s, pid, a, s.deadline ?? 0);
     return true;
   } catch (e) {
     if (e instanceof GameError) return false;
@@ -232,8 +245,47 @@ export function voteDecision(s: GameState, pid: string, level: BotLevel, heur: A
   };
 }
 
+/**
+ * One agreed change in the committees; it works after "Hotovo" too. A poslanec for somebody's promise may come
+ * from the opposition card, and the bot is not finished until the owner of the promise has answered.
+ */
+function keepDeal(s: GameState, pid: string, a: Action, now: number) {
+  const g = s.gov;
+  if (a.type === 'place' && g?.step === 'committees') {
+    const opp = g.opp[pid];
+    if (opp && idle(s, pid) <= 0) s = apply(s, pid, { type: 'setOpposition', card: opp.card, count: opp.count - 1 }, now);
+    if (g.ready.includes(pid)) s = apply(s, pid, { type: 'ready', ready: false }, now);
+  }
+  // As many as are left there after the other deals.
+  if (a.type === 'setOpposition' && g) a = { ...a, count: idle(s, pid) + (g.opp[pid]?.count ?? 0) };
+  return apply(s, pid, a, now);
+}
+
+/** Everything a bot can still promise to others this year: a poslanec on their promises, the other opposition card. */
+function dealOptions(s: GameState, pid: string): { helps: Action[]; card: Action[] } {
+  const g = s.gov!;
+  const me = s.players.find((p) => p.id === pid)!;
+  const helps = Object.values(g.promises)
+    .filter((pr) => pr.owner !== pid && !pr.done)
+    .sort((a, b) => goalDelta(me, b.cardId) - goalDelta(me, a.cardId))
+    .map((pr): Action => ({ type: 'place', cardId: pr.cardId }))
+    .filter((a) => legal(s, pid, a, keepDeal));
+  const opp = g.opp[pid];
+  return { helps, card: opp ? [flip({ type: 'setOpposition', ...opp })] : [] };
+}
+
+/** How the bot is told to treat deals in the committees: say only what it does. */
+function dealRules(level: BotLevel, any: boolean) {
+  if (!any) return 'Tento rok už nemôžeš poslať poslanca na cudzí sľub ani zmeniť opozičnú aktivitu: nič také nesľubuj a povedz, že to nejde.';
+  const keep =
+    level === 'hard'
+      ? 'Čo prisľúbiš a nevyberieš, ostatní uvidia ako porušenú dohodu.'
+      : 'Čo na tento rok prisľúbiš, musíš zároveň vybrať; čo nevyberieš, nesľubuj.';
+  return `Dohodu na tento rok môžeš splniť iba teraz, výberom možnosti. ${keep} Čo medzi možnosťami nie je, tento rok už nejde. Poslanca na sľub musí ešte prijať jeho majiteľ.`;
+}
+
 /** What the LLM is asked for this heuristic action (null = play the heuristic action directly). */
-function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur: Action, bot: StrategyBot) {
+function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur: Action, bot: StrategyBot): Question | { force: Action } | null {
   const mem = row.bots[pid] ?? newMemory();
   switch (heur.type) {
     case 'play':
@@ -266,17 +318,16 @@ function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur
     case 'ready': {
       const g = s.gov;
       if (!g) return null; // ready after the draw of parties: nothing to think about
-      if (mem.helpYear === g.year || idle(s, pid) <= 0) return null;
-      const me = s.players.find((p) => p.id === pid)!;
-      const helps = Object.values(g.promises)
-        .filter((pr) => pr.owner !== pid && !pr.done)
-        .sort((a, b) => goalDelta(me, b.cardId) - goalDelta(me, a.cardId))
-        .map((pr): Action => ({ type: 'place', cardId: pr.cardId }))
-        .filter((a) => legal(s, pid, a));
-      if (!helps.length) return null;
+      const fresh = unread(row, pid, level).length > 0;
+      if (mem.helpYear === g.year && !fresh) return null;
+      // Without a free poslanec only a bot that talks can have something to keep.
+      if (idle(s, pid) <= 0 && !mem.spoke && !fresh) return null;
+      const { helps, card } = dealOptions(s, pid);
+      const deals = [...helps, ...(fresh ? card : [])];
+      if (!deals.length) return null;
       return {
-        options: [heur, ...helps.slice(0, 6)],
-        question: 'Výbory: máš voľných poslancov. Skončíš, alebo pošleš poslanca na cudzí sľub (napríklad podľa dohody)? Majiteľ ho musí prijať.',
+        deals,
+        question: `Výbory: končíš s rozmiestnením svojich poslancov. Chceš ešte niečo z možností, napríklad podľa dohody? ${dealRules(level, true)}`,
         helpYear: g.year,
       };
     }
@@ -286,6 +337,14 @@ function decision(row: GameRow, s: GameState, pid: string, level: BotLevel, heur
 }
 
 const mentions = (text: string, name: string) => mentionsName(text, name);
+
+/** Chat messages that the bot has not read yet and should react to. */
+function unread(row: GameRow, pid: string, level: BotLevel) {
+  const mem = row.bots[pid] ?? newMemory();
+  if (mem.spoke >= MAX_SPOKE) return [];
+  const { name } = row.lobby.players.find((p) => p.id === pid)!;
+  return row.chat.filter((m) => m.id > mem.chatSeen && m.from !== pid && (!(m.bot || level === 'easy') || mentions(m.text, name)));
+}
 
 /** One task per bot that has something to do right now. */
 function tasks(row: GameRow, now: number): Task[] {
@@ -304,14 +363,18 @@ function tasks(row: GameRow, now: number): Task[] {
       if (heur) {
         const d = llm && level !== 'easy' ? decision(row, s, p.id, level, heur, bot) : null;
         const forced = d && 'force' in d ? d.force : null;
-        const ask = d && 'options' in d ? d : null;
+        const ask = d && 'question' in d ? d : null;
+        // A deal in the chat needs its own choice: this question is about something else.
+        const mute = !!ask?.options && s.gov?.step === 'committees' && unread(row, p.id, level).length > 0;
         out.push({
           pid: p.id,
           level,
           heur: forced ?? heur,
           options: ask?.options ?? null,
-          question: ask?.question ?? '',
-          helpYear: ask && 'helpYear' in ask ? ask.helpYear : undefined,
+          deals: ask?.deals,
+          question: (ask?.question ?? '') + (mute ? ' Na nové správy v chate odpovieš hneď potom: teraz nechaj "say" prázdne.' : ''),
+          mute,
+          helpYear: ask?.helpYear,
           voteCard: heur.type === 'vote' && s.gov ? s.gov.agenda[s.gov.voteIdx] : undefined,
         });
         continue;
@@ -319,17 +382,22 @@ function tasks(row: GameRow, now: number): Task[] {
     }
     // Chat replies (also in the lobby).
     const mem = row.bots[lp.id] ?? newMemory();
-    if (!llm || mem.spoke >= MAX_SPOKE || now - mem.lastSpokeAt < CHAT_COOLDOWN_MS) continue;
+    if (!llm || now - mem.lastSpokeAt < CHAT_COOLDOWN_MS) continue;
     if (s?.phase === 'government' && s.gov?.step === 'voting') continue;
-    const unseen = row.chat.filter((m) => m.id > mem.chatSeen && m.from !== lp.id);
-    const relevant = unseen.filter((m) => (m.bot || level === 'easy' ? mentions(m.text, lp.name) : true));
-    if (!relevant.length) continue;
+    if (!unread(row, lp.id, level).length) continue;
+    // In the committees the answer comes with its deed, also when the bot is ready or waits for an answer.
+    const open = s?.phase === 'government' && s.gov?.step === 'committees' ? dealOptions(s, lp.id) : null;
+    const deals = open ? [...open.helps, ...open.card] : [];
     out.push({
       pid: lp.id,
       level,
       heur: null,
       options: null,
-      question: 'V chate sú nové správy. Chceš niečo odpovedať alebo navrhnúť? Ak nie, nechaj "say" prázdne.',
+      deals,
+      question:
+        'V chate sú nové správy. Chceš niečo odpovedať alebo navrhnúť? Ak nie, nechaj "say" prázdne.' +
+        (open ? ` ${dealRules(level, deals.length > 0)}` : ''),
+      helpYear: open ? s!.gov!.year : undefined,
     });
   }
   return out;
@@ -342,6 +410,8 @@ function tasks(row: GameRow, now: number): Task[] {
 interface Outcome {
   task: Task;
   action: Action | null;
+  /** Agreed changes in the committees, done instead of `action`. */
+  deals: Action[];
   /** In the room's language; `tr`: the same in other languages that people in the room read. */
   say: string;
   lang: Lang;
@@ -355,12 +425,12 @@ async function think(row: GameRow, task: Task, llm: LlmCall, now: number): Promi
   const s = row.state;
   const chatSeen = row.chat.at(-1)?.id ?? 0;
   const lang = roomLang(row);
-  const base: Outcome = { task, action: task.heur, say: '', lang, notes: null, called: false, chatSeen };
+  const base: Outcome = { task, action: task.heur, deals: [], say: '', lang, notes: null, called: false, chatSeen };
   const chatOnly = task.heur === null;
-  if (!chatOnly && !task.options) return base;
+  if (!chatOnly && !task.options && !task.deals) return base;
   const left = (s?.deadline ?? now + 30_000) - now;
   const isVote = task.heur?.type === 'vote';
-  const timeoutMs = chatOnly ? 15_000 : Math.max(2_000, Math.min(isVote ? 6_000 : 25_000, left - 3_000));
+  const timeoutMs = chatOnly && !task.deals?.length ? 15_000 : Math.max(2_000, Math.min(isVote ? 6_000 : chatOnly ? 15_000 : 25_000, left - 3_000));
   if (!(await llmQuota())) return base;
   // Nobody talks during a vote: then the answer stays short.
   const langs = isVote ? [lang] : readLangs(row);
@@ -372,9 +442,9 @@ async function think(row: GameRow, task: Task, llm: LlmCall, now: number): Promi
       row.lobby.players.find((p) => p.id === task.pid)!.name,
       row.lobby.players.filter((p) => p.bot).map((p) => p.name),
     ),
-    input: promptInput(row, s, task.pid, task.question, task.options, langs),
-    schemaName: chatOnly ? 'democratix_chat' : 'democratix_decision',
-    schema: schema(chatOnly, langs),
+    input: promptInput(row, s, task, langs),
+    schemaName: task.options || task.deals?.length ? 'democratix_decision' : 'democratix_chat',
+    schema: schema(task, langs),
     timeoutMs,
     maxOutputTokens: 1000 + 200 * langs.length,
   });
@@ -385,7 +455,9 @@ async function think(row: GameRow, task: Task, llm: LlmCall, now: number): Promi
   const notes = typeof res.notes === 'string' ? res.notes.slice(0, 1500) : null;
   let action = task.heur;
   if (task.options && typeof res.choice === 'number') action = task.options[res.choice] ?? task.heur;
-  return { task, action, say, lang, ...(others.length && { tr }), notes, called: true, chatSeen };
+  const picked = Array.isArray(res.choices) ? res.choices : [];
+  const deals = (task.deals ?? []).filter((_, i) => picked.includes(i));
+  return { task, action, deals, say: task.mute ? '' : say, lang, ...(others.length && { tr }), notes, called: true, chatSeen };
 }
 
 /** Writes one bot outcome; tries the chosen action, then the heuristic one. */
@@ -396,31 +468,35 @@ async function commit(code: string, o: Outcome) {
     if (!lp) return null; // bot was removed meanwhile
     if (!r.state) return lobbyCommit(r, lp, o, t);
     let s = tick(r.state, t);
-    let done: Action | null = null;
-    let label = '';
+    let done = false;
+    const labels: string[] = [];
     // The vote this answer was about is over (timer): never cast it on the next promise.
     const stale = !!o.task.voteCard && !(s.gov?.step === 'voting' && s.gov.agenda[s.gov.voteIdx] === o.task.voteCard);
-    for (const a of stale ? [] : [o.action, o.task.heur]) {
-      if (!a || done) continue;
+    const attempt = (a: Action, run = apply) => {
       try {
         const before = s;
-        s = apply(s, o.task.pid, a, t);
-        done = a;
-        label = describeAction(before, o.task.pid, a);
+        s = run(s, o.task.pid, a, t);
+        done = true;
+        labels.push(describeAction(before, o.task.pid, a));
       } catch (e) {
         if (!(e instanceof GameError)) throw e;
       }
-    }
+    };
+    for (const a of o.deals) attempt(a, keepDeal);
+    // None of the agreed changes was possible any more: say nothing and look at the chat again.
+    const broken = o.deals.length > 0 && !done;
+    if (!broken) for (const a of stale ? [] : [o.action, o.task.heur]) if (a && !done) attempt(a);
     const mem = (r.bots[o.task.pid] ??= newMemory());
-    const speak = o.say && !(s.phase === 'government' && s.gov?.step === 'voting');
+    const speak = o.say && !broken && !(s.phase === 'government' && s.gov?.step === 'voting');
     if (!done && !o.called && !speak && s === r.state) return null;
     r.state = s;
     if (o.called) mem.calls++;
     if (o.notes !== null) mem.notes = o.notes;
-    mem.chatSeen = Math.max(mem.chatSeen, o.chatSeen);
-    if (o.task.helpYear) mem.helpYear = o.task.helpYear;
-    if (done && o.task.options) {
-      mem.history.push(label);
+    // Only a bot that thought about the messages has read them.
+    if (o.called && !o.task.mute && !broken) mem.chatSeen = Math.max(mem.chatSeen, o.chatSeen);
+    if (o.task.helpYear && !broken) mem.helpYear = o.task.helpYear;
+    if (done && (o.task.options || o.deals.length)) {
+      mem.history.push(labels.join('; '));
       if (mem.history.length > 12) mem.history.splice(0, mem.history.length - 12);
     }
     if (speak) {
@@ -474,7 +550,15 @@ export async function runBots(code: string, llm: LlmCall = callLlm, budgetMs = B
       if (!ts.length) break;
       const now = Date.now();
       // Each bot's move is written as soon as it is decided: a quick heuristic vote never waits for a slow model call.
-      await Promise.all(ts.map(async (t) => commit(row.code, await think(row, t, llm, now))));
+      const moved = await Promise.all(
+        ts.map(async (t) => {
+          const o = await think(row, t, llm, now);
+          await commit(row.code, o);
+          return o.called || o.action !== null;
+        }),
+      );
+      // Only chat is left and the model may not be asked now (daily cap).
+      if (!moved.includes(true)) break;
     }
   } finally {
     await store().unlockBots(row.code);
