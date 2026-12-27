@@ -2,7 +2,7 @@
 // Used for AI players (LLM prompts). Only public information plus the player's own hand.
 
 import { CARD_BY_ID } from './cards';
-import type { Action, PlayParams } from './engine';
+import { idle, type Action, type PlayParams } from './engine';
 import { ORIENTATIONS, comboName, spectrum, type Dir } from './orientations';
 import type { GameState, PlayerState } from './state';
 import { DICT } from '@/i18n/dict';
@@ -87,10 +87,13 @@ export function describeAction(s: GameState, me: string, a: Action): string {
     case 'place': {
       const pr = s.gov?.promises[a.cardId];
       const owner = pr && pr.owner !== me ? ` hráča ${name(s, pr.owner)}` : '';
-      return `Pošli poslanca na sľub ${cardName(a.cardId)}${owner}`;
+      const from = s.gov?.opp[me] && idle(s, me) <= 0 ? ' (stiahneš ho z opozičnej aktivity)' : '';
+      return `Pošli poslanca na sľub ${cardName(a.cardId)}${owner}${from}`;
     }
-    case 'respond':
-      return a.accept ? 'Prijmi poslanca na svoj sľub' : 'Odmietni poslanca na svoj sľub';
+    case 'respond': {
+      const req = s.gov?.requests.find((r) => r.id === a.requestId);
+      return `${a.accept ? 'Prijmi' : 'Odmietni'} poslanca${req ? ` hráča ${name(s, req.from)} na svoj sľub ${cardName(req.cardId)}` : ' na svoj sľub'}`;
+    }
     case 'ready':
       return 'Hotovo s rozmiestnením poslancov';
     case 'criticize':
@@ -170,6 +173,13 @@ export function describeState(s: GameState, me: string, opts: { botIds?: string[
         .map(([id, n]) => `${name(s, id)} ${n}`)
         .join(', ');
       L.push(`- ${cardName(pr.cardId)} hráča ${name(s, pr.owner)}, hodnota ${v}, smer ${DIR_NAME[promiseDir(pr.cardId)]}: ${pr.done ? 'SPLNENÝ' : `poslanci ${staff || 'žiadni'} (treba ${v})`}`);
+    }
+    if (g.step === 'committees') {
+      const opp = g.opp[me];
+      const waiting = g.requests.filter((r) => r.from === me).map((r) => `${cardName(r.cardId)} hráča ${name(s, g.promises[r.cardId]!.owner)}`);
+      L.push(
+        `Tvoji voľní poslanci: ${idle(s, me)}.${opp ? ` Na opozičnej aktivite ${opp.card === 'kritika' ? 'Konštruktívna kritika' : 'Antikampaň'} (ostatní ju zatiaľ nevidia) máš poslancov: ${opp.count}.` : ''}${waiting.length ? ` Na súhlas majiteľa čaká tvoj poslanec na sľube: ${waiting.join(', ')}.` : ''}`,
+      );
     }
     if (g.step === 'voting' && g.agenda.length) L.push(`Hlasuje sa o: ${cardName(g.agenda[g.voteIdx]!)}. Poradie: ${g.agenda.map(cardName).join(', ')}.`);
     if (g.revealed) L.push(`Na brífingu odhalené: ${Object.entries(g.revealed).map(([id, o]) => `${name(s, id)} ${o.card === 'kritika' ? 'kritika' : 'antikampaň'} (${o.count})`).join(', ') || 'nič'}.`);

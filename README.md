@@ -52,6 +52,7 @@ npm run typecheck
 ## AI hráči (boti)
 - Zakladateľ v lobby pridá bota a zvolí úroveň: Ľahký, Stredný, Ťažký. Boti majú v mene „Bot“ a odznak BOT.
 - Bot vždy vie odohrať legálny ťah heuristikou (`strategy.ts`). S `OPENAI_API_KEY` vyberá Stredný a Ťažký bot ťah z 5 kandidátov cez OpenAI Responses API, píše do chatu, vyjednáva a vedie si zápisník (pamäť v `dx_games.bots`). Ťažký smie blafovať a porušiť dohodu. Koaličnému partnerovi bot odhlasuje každý sľub, ktorý mu neberie body; Ťažký zvažuje zradu, len ak by ho partner sľubom predbehol. Ľahký len chatuje, keď ho niekto osloví.
+- Dohody vo výboroch: odpoveď v chate a skutok prídu naraz (`deals` v `bots.ts`). Bot vyberá zo všetkého, čo ešte môže splniť (poslanec na cudzí sľub, aj z opozičnej aktivity; druhá opozičná aktivita), aj keď už dal Hotovo: vtedy Hotovo odvolá a dá ho znova, keď je dohoda hotová (majiteľ sľubu odpovedal). Hotovo odvolá aj vtedy, keď mu poslanca pošle človek, aby mohol splniť svoju časť dohody. Čo už nejde, nesmie sľúbiť.
 - Ak OpenAI neodpovie včas (hlasovanie ~6 s, inak max. 25 s), odohrá sa ťah heuristiky.
 - Boti bežia na serveri po každej požiadavke (`after()`), jedna inštancia naraz vďaka zámku `dx_games.bot_lock`.
 - Chat je v každej roomke (aj v lobby), počas hlasovania je vypnutý.
